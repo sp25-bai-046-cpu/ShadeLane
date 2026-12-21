@@ -34,6 +34,12 @@ def search(q: str):
     return engine.search(q)
 
 
+@app.get("/api/places")
+def places():
+    """Map data mein maujood saari jagahein (search ke dropdown ke liye)."""
+    return engine.all_places()
+
+
 @app.get("/api/place")
 def place(lat: float, lng: float):
     """Map par chuni jagah ka naam."""

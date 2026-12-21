@@ -387,6 +387,16 @@ def local_search(q):
     return sorted(results, key=lambda r: len(r["label"]))[:6]
 
 
+def all_places():
+    """Dropdown ke liye: apne ilaqe ki saari naam wali jagahein (aik naam aik dafa), A-Z."""
+    seen, out = set(), []
+    for name, lat, lng in PLACES:
+        if name not in seen:
+            seen.add(name)
+            out.append({"label": name, "lat": lat, "lng": lng})
+    return sorted(out, key=lambda p: p["label"].lower())
+
+
 def search(q):
     """Pehle apne ilaqe ki jagahein, phir Photon (OSM ka search) se, LDA Avenue ke qareeb waale."""
     local = local_search(q)

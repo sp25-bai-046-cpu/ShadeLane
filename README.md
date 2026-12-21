@@ -99,6 +99,7 @@ Phir browser mein kholein: **http://localhost:8000**
 
 ### Step 6: Website (`static/`)
 - **MapLibre** par 3D map (`fill-extrusion` = building ko height deta hai), thoda jhuka hua
+- **Dropdown:** search box par click karte hi map data ki saari jagahein (`/api/places`) aa jati hain; type karne par wohi filter hoti hain, aur 3+ harf par Photon ki jagahein neeche alag aati hain. Jo na mile, us ke liye likha aata hai ke map par tap kar ke chunein.
 - **Search:** pehle apne ilaqe ki naam wali jagahein (OSM data: N Block, CIIT Admin Block, sarkein… aur `data/landmarks.csv`), phir Photon. "COMSATS" aur "CIIT" ek hi samjhe jate hain.
 - **Apni jagah add karna (jaise COMSATS Gate 3):** `data/landmarks.csv` mein nayi line likhein: `COMSATS Gate 3,31.40112,74.21250` (lat,lng Google Maps mein jagah par right-click / lamba daba kar milte hain). Server dobara chalayein.
 - **Map par tap = jagah ka naam:** `/api/place` pehle 60 m ke andar apni naam wali jagah, phir Photon; na mile to apne OSM data se sab se qareeb naam wali sarak ("Ali Akbar Road ke paas").
