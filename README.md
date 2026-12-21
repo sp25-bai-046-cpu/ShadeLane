@@ -55,11 +55,12 @@ Phir browser mein kholein: **http://localhost:8000**
 ### Step 1: Data (`prepare_data.py`)
 - **Sarkein:** OpenStreetMap ki API se area ka data (`area.osm`), phir **OSMnx** us se graph banata hai. Har mor (chauraha) aik *node*, har sarak ka tukra aik *edge* (lambai meters mein). Motorway / private sarkein nikaal di. **1966 street segments.**
 - **Buildings:** OSM mein sirf ~200 buildings thin. Is liye **Google Open Buildings** (satellite + AI se bani shapes) use ki: bari file ko *stream* karke sirf apne box ki buildings rakhi (confidence ≥ 0.70). 7102 shapes mili, jin mein se **6988 buildings** rakhi (neeche dekhein).
+- **OSM ki asal manzilein pehle:** jin buildings ki manzilein/height logon ne OpenStreetMap mein likhi hain (hamare ilaqe mein 48 OSM buildings = 97 Google shapes), un ki height = manzilein × 3.2 m. Baqi sab ki height Google se.
 - **Height (asal satellite data):** Google ka **Open Buildings 2.5D Temporal** (2023) har 0.5 m pixel par building ki height deta hai. Har building ki shape ke andar ke pixels ka **median** = us building ki height. Koi andaza ya rule nahi: har height Google ke data se hai.
   - Pehle 2023 ka map: **6770 buildings**. Jo 2023 mein na mili, un ke liye 2022, 2021 … 2016 ke map dekhe: **218 aur** mil gayi.
   - **114 shapes chhor di**: kisi bhi saal Google ke height map mein (aur OSM mein bhi) inki height nahi thi. Yeh sab 6–43 m² ki choti cheezein hain (kamra, shed, ya ghalat pehchani shape), saaye par asar na hone ke barabar.
   - Height median 5.5 m, sab se oonchi 24 m.
-- **Trees (asal satellite data):** Meta + WRI ka **High Resolution Canopy Height** map (har 1 m pixel par darakht ki height, 2018–2020 ki tasveerein). Sirf apna hissa padha, 3 m se oonche pixels ko darakht maana, buildings ki chhaton wale pixels hata diye. Jude hue pixels ka har group = aik darakht ya jhund, us ki **average height**; 5 m² se chhote tukre chhor diye. **2975 darakht/jhund**, height 3–18 m.
+- **Trees (asal satellite data):** Meta + WRI ka **Canopy Height Maps v2** (March 2026 mein release, naya DINOv3 AI model; purane v1 se kaafi zyada accurate). Har ~1.2 m pixel par darakht ki height; hamare ilaqe ki satellite tasveer **18 Feb 2020** ki hai. Sirf apna hissa padha, 3 m se oonche pixels ko darakht maana, buildings ki chhaton wale pixels hata diye. Jude hue pixels ka har group = aik darakht ya jhund, us ki **average height**; 5 m² se chhote tukre chhor diye. **3892 darakht/jhund**, height 3–14 m (median 3.7 m).
 
 ### Step 2: Saaye (`engine.py` → `sun_position`, `shadow_of`, `shadows`)
 1. **pvlib** se kisi bhi waqt sooraj ki **unchai (elevation)** aur **simt (azimuth)** nikalti hai (Lahore 31.40°N).
@@ -98,6 +99,7 @@ Phir browser mein kholein: **http://localhost:8000**
 
 ### Step 6: Website (`static/`)
 - **MapLibre** par 3D map (`fill-extrusion` = building ko height deta hai), thoda jhuka hua
+- **Map par tap = jagah ka naam:** `/api/place` pehle Photon se naam leta hai; na mile to apne OSM data se sab se qareeb naam wali sarak ("Ali Akbar Road ke paas").
 - **Asal jaisa look** (sirf dikhawa, hisaab par koi asar nahi; `engine.py` mein `buildings_3d()` aur `trees_3d()`):
   - Neeche **Esri ki satellite tasveer**; na khule to saada map khud wapis aa jata hai.
   - **Building** ko manzilon mein baanta (aik manzil ≈ 3.2 m): deewar, khirkiyon ki gehri patti, deewar … aur upar chhat. Height wohi asal Google wali.
@@ -128,7 +130,7 @@ Satellite wale darakht pehle se `data/trees.geojson` mein hain. Agar koi naya da
 
 ## Imaandari se hadein (limitations)
 - Building heights satellite se AI ka andaza hain (Google 2.5D, 2023): asal ke qareeb, lekin naapi hui nahi. Har height Google 2.5D (2016–2023) se hai; 218 buildings ki height 2023 se purani hai.
-- Darakht 2018–2020 ki satellite tasveeron se hain: us ke baad lage ya kate darakht farq ho sakte hain. Kabhi kabhi map chhat ya deewar ko bhi darakht samajh leta hai (buildings wale pixels hata diye hain).
+- Darakht Feb 2020 ki satellite tasveer se hain (Meta v2 model 2026 ka, lekin tasveer 2020 ki): us ke baad lage ya kate darakht farq ho sakte hain. Kabhi kabhi map chhat ya deewar ko bhi darakht samajh leta hai (buildings wale pixels hata diye hain).
 - Saaya sirf buildings aur darakhton ka; deewaron, shades waghera ka nahi.
 - Sardiyon mein dopahar ke waqt saaye chhote hote hain, is liye aksar fastest hi coolest hota hai. Darakhton ki wajah se dopahar mein bhi farq aata hai, aur shaam (3–5 PM) ko sab se zyada.
 - Open-Meteo na mile to is mahine ka aam (average) mausam use hota hai, aaj ka asal nahi (screen par "live nahi" likha aata hai).

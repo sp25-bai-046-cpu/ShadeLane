@@ -363,3 +363,35 @@ def search(q):
         label = ", ".join(x for x in [p.get("name"), p.get("street"), p.get("district"), p.get("city")] if x)
         results.append({"label": label, "lng": f["geometry"]["coordinates"][0], "lat": f["geometry"]["coordinates"][1]})
     return results
+
+
+def place_name(lat, lng):
+    """Map par tap ki gayi jagah ka naam (Photon reverse: lat/lng -> qareeb tareen jagah/sarak)."""
+    try:
+        resp = requests.get("https://photon.komoot.io/reverse", timeout=10,
+                            headers={"User-Agent": "ThandiRaah/1.0 (university project)"},
+                            params={"lat": lat, "lon": lng, "limit": 1})
+        resp.raise_for_status()
+        p = resp.json()["features"][0]["properties"]
+    except Exception as err:
+        print("Photon se naam nahi mila, apne OSM data se qareebi sarak le rahe hain:", err)
+        return nearest_street(lat, lng)
+    street = " ".join(x for x in [p.get("housenumber"), p.get("street")] if x)
+    parts = [p.get("name"), street, p.get("district") or p.get("locality")]
+    parts = [x for i, x in enumerate(parts) if x and x not in parts[:i]]   # dohrao hata do
+    return ", ".join(parts) or nearest_street(lat, lng)
+
+
+def nearest_street(lat, lng):
+    """Internet na ho to: apni sarkon ke data (OSM) se sab se qareeb naam wali sarak."""
+    x, y = to_m(lng, lat)
+    point = Point(x, y)
+    best, best_dist = None, 400   # 400 m se door ho to naam nahi batate
+    for u, v, d in G.edges(data=True):
+        name = d.get("name")
+        if not name:
+            continue
+        dist = d["geometry"].distance(point)
+        if dist < best_dist:
+            best, best_dist = (name[0] if isinstance(name, list) else name), dist
+    return f"{best} ke paas" if best else None

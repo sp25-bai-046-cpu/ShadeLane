@@ -43,10 +43,10 @@ HEIGHTS_URL = ("https://storage.googleapis.com/open-buildings-temporal-data/v1/g
 HEIGHT_YEARS = range(2023, 2015, -1)  # 2023, 2022, ... 2016
 HEIGHT_BAND = 2  # band 1 = count, band 2 = building_height, band 3 = presence
 
-# Meta + WRI ka "High Resolution Canopy Height" map: har 1 m pixel = darakht ki height (meter)
-# Lahore wala tile (quadkey 123121001). Satellite tasveerein 2018-2020 ki hain.
-TREES_URL = ("https://dataforgood-fb-data.s3.amazonaws.com/forests/v1/"
-             "alsgedi_global_v6_float/chm/123121001.tif")
+# Meta + WRI ka "Canopy Height Maps v2" (2026, DINOv3 model): har ~1.2 m pixel = darakht ki height (meter)
+# Hamare ilaqe wala tile (quadkey 1231210013). Satellite tasveer 18 Feb 2020 ki hai.
+TREES_URL = ("https://dataforgood-fb-data.s3.amazonaws.com/forests/v2/global/"
+             "dinov3_global_chm_v2_ml3/chm/1231210013.tif")
 MIN_TREE = 3   # 3 m se oonchi cheez ko darakht maante hain
 MIN_CROWN = 5  # 5 m² se chhote tukre chhor dete hain
 
@@ -88,9 +88,9 @@ def osm_heights():
             if str(row.get("height")) not in ("nan", "None"):
                 height = float(str(row["height"]).replace("m", "").strip())
             elif str(row.get("building:levels")) not in ("nan", "None"):
-                height = float(row["building:levels"]) * 3.5  # aik manzil ~3.5 m
+                height = float(row["building:levels"]) * 3.2  # aik manzil ~3.2 m
         except ValueError:
-            pass  # galat likha hua, rule wali height lag jayegi
+            pass  # galat likha hua: phir Google wali height lagegi
         if height and row.geometry.geom_type in ("Polygon", "MultiPolygon"):
             found.append((row.geometry, height))
     print("OSM se height mili:", len(found), "buildings")
@@ -148,19 +148,20 @@ def make_buildings():
                 continue
             found.append((poly, float(area)))
 
-    # Height: pehle Google 2.5D (satellite), na mile to OSM. Jis ki asal height kahin na mile, woh
-    # building chhor dete hain (yeh aksar 6-40 m² ki choti cheezein hain jo Google ko kisi saal building nahi lagi).
+    # Height: pehle OSM (logon ne asal manzilein/height likhi hain), phir Google 2.5D (satellite).
+    # Jis ki asal height kahin na mile, woh building chhor dete hain (yeh aksar 6-40 m² ki choti cheezein
+    # hain jo Google ko kisi saal building nahi lagi).
     real = google_heights([poly for poly, _ in found])
     dropped = 0
     for (poly, area), google in zip(found, real):
-        if google:
+        osm = [h for osm_poly, h in known if osm_poly.intersects(poly.centroid)]
+        if osm:
+            height, source = osm[0], "osm"
+        elif google:
             height, source = google[0], f"google_2.5d_{google[1]}"
         else:
-            osm = [h for osm_poly, h in known if osm_poly.intersects(poly.centroid)]
-            if not osm:
-                dropped += 1
-                continue
-            height, source = osm[0], "osm"
+            dropped += 1
+            continue
         features.append({"type": "Feature", "geometry": mapping(poly),
                          "properties": {"height": height, "source": source}})
     print("asal height na milne par chhori gayi buildings:", dropped)

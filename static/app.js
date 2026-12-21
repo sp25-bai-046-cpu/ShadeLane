@@ -70,10 +70,20 @@ map.on("load", async () => {
 
 // Map par tap: pehla start, phir destination
 map.on("click", (e) => {
-  const point = { lat: e.lngLat.lat, lng: e.lngLat.lng, label: "Map par chuna hua jagah" };
-  if (!state.start || state.end) { setPoint("start", point); state.end = null; endMarker.remove(); $("to").value = ""; }
-  else setPoint("end", point);
+  const point = { lat: e.lngLat.lat, lng: e.lngLat.lng, label: "Jagah ka naam dhoond rahe hain..." };
+  let which = "end";
+  if (!state.start || state.end) { which = "start"; state.end = null; endMarker.remove(); $("to").value = ""; }
+  setPoint(which, point);
+  showPlaceName(which, point);
 });
+
+// Chuni hui jagah ka asal naam (sarak / mohalla) text box mein likh do
+async function showPlaceName(which, point) {
+  let label = null;
+  try { label = (await (await fetch(`/api/place?lat=${point.lat}&lng=${point.lng}`)).json()).label; } catch (err) { /* naam na mila */ }
+  point.label = label || `${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}`;
+  if (state[which] === point) $(which === "start" ? "from" : "to").value = point.label;
+}
 
 function setPoint(which, p) {
   state[which] = p;
@@ -111,7 +121,9 @@ searchBox("to", "to-list", "end");
 $("locate").onclick = () => {
   navigator.geolocation.getCurrentPosition(
     (pos) => {
-      setPoint("start", { lat: pos.coords.latitude, lng: pos.coords.longitude, label: "Meri location" });
+      const point = { lat: pos.coords.latitude, lng: pos.coords.longitude, label: "Meri location" };
+      setPoint("start", point);
+      showPlaceName("start", point).then(() => { $("from").value = "Meri location: " + point.label; });
       map.flyTo({ center: [pos.coords.longitude, pos.coords.latitude] });
     },
     () => alert("Location nahi mili. Browser ko location ki ijazat dein."));

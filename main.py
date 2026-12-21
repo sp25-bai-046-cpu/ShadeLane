@@ -34,6 +34,12 @@ def search(q: str):
     return engine.search(q)
 
 
+@app.get("/api/place")
+def place(lat: float, lng: float):
+    """Map par chuni jagah ka naam."""
+    return {"label": engine.place_name(lat, lng)}
+
+
 @app.get("/api/weather")
 def weather(time: str = None):
     """Us waqt ka mausam + dhoop aur saaye ka 'feels like'."""
