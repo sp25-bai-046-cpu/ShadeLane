@@ -99,7 +99,9 @@ Phir browser mein kholein: **http://localhost:8000**
 
 ### Step 6: Website (`static/`)
 - **MapLibre** par 3D map (`fill-extrusion` = building ko height deta hai), thoda jhuka hua
-- **Map par tap = jagah ka naam:** `/api/place` pehle Photon se naam leta hai; na mile to apne OSM data se sab se qareeb naam wali sarak ("Ali Akbar Road ke paas").
+- **Search:** pehle apne ilaqe ki naam wali jagahein (OSM data: N Block, CIIT Admin Block, sarkein… aur `data/landmarks.csv`), phir Photon. "COMSATS" aur "CIIT" ek hi samjhe jate hain.
+- **Apni jagah add karna (jaise COMSATS Gate 3):** `data/landmarks.csv` mein nayi line likhein: `COMSATS Gate 3,31.40112,74.21250` (lat,lng Google Maps mein jagah par right-click / lamba daba kar milte hain). Server dobara chalayein.
+- **Map par tap = jagah ka naam:** `/api/place` pehle 60 m ke andar apni naam wali jagah, phir Photon; na mile to apne OSM data se sab se qareeb naam wali sarak ("Ali Akbar Road ke paas").
 - **Asal jaisa look** (sirf dikhawa, hisaab par koi asar nahi; `engine.py` mein `buildings_3d()` aur `trees_3d()`):
   - Neeche **Esri ki satellite tasveer**; na khule to saada map khud wapis aa jata hai.
   - **Building** ko manzilon mein baanta (aik manzil ≈ 3.2 m): deewar, khirkiyon ki gehri patti, deewar … aur upar chhat. Height wohi asal Google wali.

@@ -1,0 +1,4 @@
+# Apni jagahein yahan likhein (search mein sab se pehle aayengi). Har line: naam,lat,lng
+# lat/lng: Google Maps mein jagah par lamba daba kar rakhein (mobile) ya right-click (computer), wahan numbers aate hain.
+# Misaal: COMSATS Gate 3,31.40112,74.21250
+name,lat,lng

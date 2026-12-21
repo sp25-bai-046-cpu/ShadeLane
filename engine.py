@@ -7,8 +7,10 @@ Saara hisaab-kitaab isi file mein hai:
 Sab kaam meters mein hota hai (UTM zone 43N), aur map ke liye wapis lat/lng mein badalta hai.
 """
 
+import csv
 import json
 import math
+import re
 import time
 from datetime import datetime
 from functools import lru_cache
@@ -47,11 +49,12 @@ EDGES = []          # har sarak: (u, v, key, left kinare ke points, right kinare
 BUILDINGS = []      # (shape meters mein, height)
 TREES = []          # darakht: (taaj ki shape meters mein, height)
 BUILDINGS_GEOJSON = None
+PLACES = []         # apne ilaqe ki naam wali jagahein: (naam, lat, lng) -> search ke liye
 
 
 def load():
     """Server shuru hote hi data/ folder se sab kuch memory mein le aana."""
-    global G, EDGES, BUILDINGS, TREES, BUILDINGS_GEOJSON
+    global G, EDGES, BUILDINGS, TREES, BUILDINGS_GEOJSON, PLACES
     G = ox.project_graph(ox.load_graphml(f"{DATA}/streets.graphml"), to_crs="EPSG:32643")
 
     EDGES = []
@@ -78,7 +81,8 @@ def load():
             elif geom.geom_type == "LineString":                 # haath se: darakhton ki line, har 8 m par aik
                 TREES += [(geom.interpolate(d).buffer(TREE_RADIUS), height)
                           for d in np.arange(0, geom.length + 1, 8)]
-    print(f"Loaded: {G.number_of_edges()} street segments, {len(BUILDINGS)} buildings, {len(TREES)} trees")
+    PLACES = load_places()
+    print(f"Loaded: {G.number_of_edges()} street segments, {len(BUILDINGS)} buildings, {len(TREES)} trees, {len(PLACES)} places")
 
 
 def sample(line, side):
@@ -346,8 +350,46 @@ def find_routes(start, end, when, user_type, max_extra_min):
 
 # ---------- Address search ----------
 
+def load_places():
+    """Search ke liye apni jagahein: (1) data/landmarks.csv (aap ki khud likhi, jaise COMSATS Gate 3),
+    (2) apne OSM data ki har naam wali cheez (blocks, buildings, dukanein, sarkein)."""
+    places = []
+    try:
+        with open(f"{DATA}/landmarks.csv", encoding="utf-8") as f:
+            for row in csv.DictReader(line for line in f if not line.startswith("#")):
+                places.append((row["name"].strip(), float(row["lat"]), float(row["lng"])))
+    except FileNotFoundError:
+        pass
+    named = ox.features_from_xml(f"{DATA}/area.osm", tags={"name": True})
+    for name, geom in zip(named["name"], named.geometry):
+        if isinstance(name, str):
+            point = geom.representative_point()
+            places.append((name, point.y, point.x))
+    return places
+
+
+def local_search(q):
+    """Apni jagahon mein dhoondna: sawal ka har lafz naam ke kisi lafz ka shuru ho (COMSATS = CIIT)."""
+    def words(text):
+        text = text.lower().replace("comsats", "comsat").replace("ciit", "comsat")
+        return re.findall(r"[^\W_]+", text)
+    query = words(q)
+    results, seen = [], set()
+    for name, lat, lng in PLACES:
+        name_words = words(name)
+        if query and all(any(n.startswith(w) for n in name_words) for w in query) and name not in seen:
+            seen.add(name)
+            results.append({"label": name, "lat": lat, "lng": lng})
+    if not results and len(query) > 1:   # "N Block COMSATS" -> "N Block": aam lafz hata kar dobara
+        rest = " ".join(w for w in query if w not in ("comsat", "lahore", "university", "cui", "campus"))
+        if rest and rest != " ".join(query):
+            return local_search(rest)
+    return sorted(results, key=lambda r: len(r["label"]))[:6]
+
+
 def search(q):
-    """Photon (OSM ka search) se address dhoondna, LDA Avenue ke qareeb waale pehle."""
+    """Pehle apne ilaqe ki jagahein, phir Photon (OSM ka search) se, LDA Avenue ke qareeb waale."""
+    local = local_search(q)
     try:
         resp = requests.get("https://photon.komoot.io/api/", timeout=10,
                             headers={"User-Agent": "ThandiRaah/1.0 (university project)"},
@@ -355,18 +397,25 @@ def search(q):
                                     "bbox": ",".join(map(str, BBOX))})
         resp.raise_for_status()
     except Exception as err:
-        print("Search nahi chali:", err)
-        return []
+        print("Photon search nahi chali:", err)
+        return local
     results = []
     for f in resp.json()["features"]:
         p = f["properties"]
         label = ", ".join(x for x in [p.get("name"), p.get("street"), p.get("district"), p.get("city")] if x)
-        results.append({"label": label, "lng": f["geometry"]["coordinates"][0], "lat": f["geometry"]["coordinates"][1]})
-    return results
+        if label not in {r["label"] for r in local}:
+            results.append({"label": label, "lng": f["geometry"]["coordinates"][0], "lat": f["geometry"]["coordinates"][1]})
+    return (local + results)[:8]
 
 
 def place_name(lat, lng):
-    """Map par tap ki gayi jagah ka naam (Photon reverse: lat/lng -> qareeb tareen jagah/sarak)."""
+    """Map par tap ki gayi jagah ka naam: pehle apni qareebi jagah (60 m ke andar, jaise "N Block"),
+    phir Photon reverse, phir qareebi sarak."""
+    x, y = to_m(lng, lat)
+    near = [(math.dist((x, y), to_m(p_lng, p_lat)), name) for name, p_lat, p_lng in PLACES]
+    near = [n for n in near if n[0] <= 60]
+    if near:
+        return min(near)[1]
     try:
         resp = requests.get("https://photon.komoot.io/reverse", timeout=10,
                             headers={"User-Agent": "ThandiRaah/1.0 (university project)"},
