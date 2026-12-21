@@ -395,7 +395,7 @@ def local_search(q):
         rest = " ".join(w for w in query if w not in ("comsat", "lahore", "university", "cui", "campus"))
         if rest and rest != " ".join(query):
             return local_search(rest)
-    return sorted(results, key=lambda r: len(r["label"]))[:6]
+    return sorted(results, key=lambda r: len(r["label"]))[:10]
 
 
 def all_places():
@@ -426,7 +426,7 @@ def search(q):
         label = ", ".join(x for x in [p.get("name"), p.get("street"), p.get("district"), p.get("city")] if x)
         if label not in {r["label"] for r in local}:
             results.append({"label": label, "lng": f["geometry"]["coordinates"][0], "lat": f["geometry"]["coordinates"][1]})
-    return (local + results)[:8]
+    return (local + results)[:12]
 
 
 def place_name(lat, lng):
