@@ -35,8 +35,17 @@ map.on("load", async () => {
   map.addSource("buildings", { type: "geojson", data: buildings });
   map.addLayer({ id: "buildings-3d", type: "fill-extrusion", source: "buildings", paint: {
     "fill-extrusion-height": ["get", "height"],
-    "fill-extrusion-color": ["interpolate", ["linear"], ["get", "height"], 6, "#e7e5e4", 15, "#cbd5e1"],
-    "fill-extrusion-opacity": 0.9 } });
+    "fill-extrusion-color": ["interpolate", ["linear"], ["get", "height"], 4, "#d6d0c2", 18, "#a89f8c"],
+    "fill-extrusion-opacity": 0.92 } });
+
+  // 3D darakht (Meta satellite map se): taaj zameen se thora upar shuru hota hai
+  const trees = await (await fetch("/api/trees")).json();
+  map.addSource("trees", { type: "geojson", data: trees });
+  map.addLayer({ id: "trees-3d", type: "fill-extrusion", source: "trees", paint: {
+    "fill-extrusion-height": ["get", "height"],
+    "fill-extrusion-base": ["*", ["get", "height"], 0.35],
+    "fill-extrusion-color": "#5fae6e",
+    "fill-extrusion-opacity": 0.85 } });
 
   setNowOnSlider();
   updateTime();

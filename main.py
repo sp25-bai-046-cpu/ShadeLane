@@ -47,6 +47,12 @@ def buildings():
     return engine.BUILDINGS_GEOJSON
 
 
+@app.get("/api/trees")
+def trees():
+    """3D map ke liye darakht (Meta satellite map se) aur un ki height."""
+    return FileResponse(f"{engine.DATA}/trees.geojson", media_type="application/json")
+
+
 @app.get("/api/shadows")
 def shadows(time: str = None):
     """Us waqt ke saaye (GeoJSON)."""
