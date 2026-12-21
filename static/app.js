@@ -1,6 +1,7 @@
 // STEP 6: Frontend. Map, search, sliders aur results. Backend ki /api/... calls yahan se hoti hain.
 
-const CENTER = [74.2107, 31.4006]; // COMSATS Lahore (lng, lat)
+const CENTER = [74.2094, 31.4153]; // LDA Avenue + COMSATS ka beech (lng, lat)
+const AREA_BOX = [[74.1866, 31.3977], [74.2321, 31.4328]]; // sirf yahi ilaqa
 const state = { start: null, end: null, userType: "normal", extra: 5, result: null };
 const $ = (id) => document.getElementById(id);
 const empty = { type: "FeatureCollection", features: [] };
@@ -9,7 +10,8 @@ const empty = { type: "FeatureCollection", features: [] };
 const map = new maplibregl.Map({
   container: "map",
   style: "https://tiles.openfreemap.org/styles/positron",
-  center: CENTER, zoom: 15.5, pitch: 55, bearing: -20,
+  center: CENTER, zoom: 14, pitch: 45, bearing: -20,
+  maxBounds: [[AREA_BOX[0][0] - 0.02, AREA_BOX[0][1] - 0.015], [AREA_BOX[1][0] + 0.02, AREA_BOX[1][1] + 0.015]],
 });
 map.addControl(new maplibregl.NavigationControl(), "bottom-right");
 const startMarker = new maplibregl.Marker({ color: "#14b8a6" });
@@ -31,6 +33,18 @@ map.on("load", async () => {
     fallback = true;
     map.getStyle().layers.forEach((l) => { if (l.source !== "satellite") map.setLayoutProperty(l.id, "visibility", "visible"); });
   });
+
+  // LDA Avenue + COMSATS ki hadd: bahar halka andhera, kinare par line
+  const area = await (await fetch("/api/area")).json();
+  const world = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
+  const holes = area.features[0].geometry.type === "Polygon"
+    ? [area.features[0].geometry.coordinates[0]]
+    : area.features[0].geometry.coordinates.map((p) => p[0]);
+  map.addSource("outside", { type: "geojson", data: { type: "Feature", geometry: { type: "Polygon", coordinates: [world, ...holes] } } });
+  map.addLayer({ id: "outside", type: "fill", source: "outside", paint: { "fill-color": "#0f172a", "fill-opacity": 0.45 } });
+  map.addSource("area", { type: "geojson", data: area });
+  map.addLayer({ id: "area-line", type: "line", source: "area",
+    paint: { "line-color": "#facc15", "line-width": 2.5, "line-dasharray": [2, 1.5] } });
 
   // Saaye (buildings ke neeche)
   map.addSource("shadows", { type: "geojson", data: empty });

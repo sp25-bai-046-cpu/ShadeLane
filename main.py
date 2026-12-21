@@ -4,6 +4,7 @@ STEP 5: Backend API (FastAPI). Isi se website bhi khulti hai.
     python main.py      ->  browser mein kholein: http://localhost:8000
 """
 
+import json
 from datetime import datetime
 
 import uvicorn
@@ -55,6 +56,13 @@ def weather(time: str = None):
     return {**w, "live": engine.get_weather()["live"], "utci_sun": round(utci_sun, 1),
             "utci_shade": round(utci_shade, 1), "sun_elevation": round(elevation, 1),
             "sun_azimuth": round(azimuth, 1)}
+
+
+@app.get("/api/area")
+def area():
+    """LDA Avenue + COMSATS ki hadd (map par line aur bahar halka andhera)."""
+    with open(f"{engine.DATA}/area.geojson") as f:
+        return json.load(f)
 
 
 @app.get("/api/buildings")

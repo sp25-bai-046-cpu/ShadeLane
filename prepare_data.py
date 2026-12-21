@@ -4,7 +4,8 @@ STEP 1: Data tayyar karna (sirf aik dafa chalana hai).
     python prepare_data.py
 
 Ye script data/ folder mein ye files save karti hai:
-  0. data/area.osm          -> OpenStreetMap ka us area ka raw data (aik download)
+  0. data/area.geojson      -> LDA Avenue + COMSATS campus ki asal hadd (OSM se)
+     data/area.osm          -> OpenStreetMap ka us area ka raw data (aik download)
   1. data/streets.graphml   -> us mein se paidal chalne wali sarkein (OSMnx)
   2. data/buildings.geojson -> Google Open Buildings ki shapes + Google 2.5D se har building ki asal height
   3. data/trees.geojson     -> darakht + un ki height (Meta ka satellite canopy height map, 1 m)
@@ -17,6 +18,7 @@ import gzip
 import io
 import json
 import os
+import xml.etree.ElementTree as ET
 
 from scipy import ndimage
 import osmnx as ox
@@ -26,9 +28,10 @@ from rasterio import features
 from rasterio.warp import transform_bounds
 from rasterio.windows import from_bounds
 from shapely import wkt
-from shapely.geometry import box, mapping, shape
+from shapely.geometry import Polygon, mapping, shape
+from shapely.ops import unary_union
 
-from engine import BBOX, DATA
+from engine import BBOX, DATA, area_shape
 
 # Google Open Buildings ka woh hissa (S2 cell "3919") jis mein LDA Avenue aata hai
 GOOGLE_URL = ("https://storage.googleapis.com/open-buildings-data/v3/"
@@ -52,7 +55,26 @@ MIN_CROWN = 5  # 5 m² se chhote tukre chhor dete hain
 
 
 OSM_FILE = f"{DATA}/area.osm"
+# Project ka ilaqa = OSM ki do shapes: "Lda Avenue" ki hadd (way 900432184) + COMSATS campus (way 321228974)
+AREA_WAYS = {"LDA Avenue": 900432184, "COMSATS Lahore": 321228974}
 NOT_WALKABLE = {"motorway", "motorway_link", "trunk_link", "construction", "proposed"}
+
+
+def make_area():
+    """LDA Avenue aur COMSATS ki hadd OSM se le kar aik shape bana lo (data/area.geojson)."""
+    shapes = []
+    for name, way_id in AREA_WAYS.items():
+        resp = requests.get(f"https://api.openstreetmap.org/api/0.6/way/{way_id}/full", timeout=60)
+        resp.raise_for_status()
+        root = ET.fromstring(resp.content)
+        nodes = {n.get("id"): (float(n.get("lon")), float(n.get("lat"))) for n in root.iter("node")}
+        ring = [nodes[nd.get("ref")] for nd in root.find("way").iter("nd")]
+        shapes.append(Polygon(ring))
+        print(name, "ki hadd mil gayi")
+    area = unary_union(shapes)
+    with open(f"{DATA}/area.geojson", "w") as f:
+        json.dump({"type": "FeatureCollection", "features": [
+            {"type": "Feature", "geometry": mapping(area), "properties": {"name": " + ".join(AREA_WAYS)}}]}, f)
 
 
 def download_osm():
@@ -72,7 +94,7 @@ def make_streets():
     blocked = [(u, v, k) for u, v, k, d in graph.edges(keys=True, data=True)
                if str(d.get("highway")) in NOT_WALKABLE or d.get("foot") == "no" or d.get("access") == "private"]
     graph.remove_edges_from(blocked)
-    graph = ox.truncate.truncate_graph_bbox(graph, BBOX)   # sirf apna box
+    graph = ox.truncate.truncate_graph_polygon(graph, area_shape(meters=False))   # sirf LDA + COMSATS
     graph = ox.truncate.largest_component(graph)           # alag-thalag tukre hata do
     ox.save_graphml(graph, f"{DATA}/streets.graphml")
     print("streets:", graph.number_of_edges() // 2, "street segments")
@@ -128,7 +150,7 @@ def google_heights(polys):
 def make_buildings():
     """Google Open Buildings ki bari file ko stream karke sirf apne area ki buildings rakhna."""
     west, south, east, north = BBOX
-    area_box = box(west, south, east, north)
+    hadd = area_shape(meters=False)   # LDA + COMSATS ki hadd
     known = osm_heights()
     found, features = [], []
 
@@ -144,7 +166,7 @@ def make_buildings():
             if float(conf) < MIN_CONFIDENCE:
                 continue
             poly = wkt.loads(geom)
-            if not poly.intersects(area_box):
+            if not poly.intersects(hadd):
                 continue
             found.append((poly, float(area)))
 
@@ -191,12 +213,15 @@ def make_trees():
     groups, count = ndimage.label(heights >= MIN_TREE)
     sizes = ndimage.sum(heights >= MIN_TREE, groups, range(1, count + 1))   # har group kitne m² ka
     avg_h = ndimage.mean(heights, groups, range(1, count + 1))              # har group ki average height
+    area = area_shape(meters=False)
     trees = []
     for geom, label in features.shapes(groups.astype("int32"), mask=groups > 0, transform=transform):
         label = int(label)
         if sizes[label - 1] < MIN_CROWN:
             continue  # bohat chhota: shayad ghalat pixel
         crown = transform_geom(shape(geom), crs, to_latlng=True).simplify(0.00001)
+        if not crown.intersects(area):
+            continue  # LDA + COMSATS se bahar
         trees.append({"type": "Feature", "geometry": mapping(crown),
                       "properties": {"height": round(float(avg_h[label - 1]), 1)}})
 
@@ -215,7 +240,8 @@ def transform_geom(geom, crs, to_latlng=False):
 
 if __name__ == "__main__":
     os.makedirs(DATA, exist_ok=True)
-    steps = [("area.osm", download_osm),
+    steps = [("area.geojson", make_area),
+             ("area.osm", download_osm),
              ("streets.graphml", make_streets),
              ("buildings.geojson", make_buildings),
              ("trees.geojson", make_trees)]

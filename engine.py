@@ -30,7 +30,8 @@ from shapely.ops import transform, unary_union
 
 # ---------- Settings ----------
 DATA = "data"
-BBOX = (74.1949, 31.3871, 74.2265, 31.4141)  # west, south, east, north (COMSATS ke aas paas ~3x3 km)
+BBOX = (74.1866, 31.3977, 74.2321, 31.4328)  # west, south, east, north: LDA Avenue + COMSATS ka bahar wala dabba
+AREA_BUFFER = 30         # hadd se 30 m bahar tak (hadd wali sarkein bhi aa jayein)
 CENTER = (31.4006, 74.2107)                  # COMSATS Lahore (lat, lng)
 TZ = ZoneInfo("Asia/Karachi")
 WALK_SPEED = 1.25        # meter per second (aam paidal raftaar)
@@ -49,12 +50,14 @@ EDGES = []          # har sarak: (u, v, key, left kinare ke points, right kinare
 BUILDINGS = []      # (shape meters mein, height)
 TREES = []          # darakht: (taaj ki shape meters mein, height)
 BUILDINGS_GEOJSON = None
+AREA = None         # LDA Avenue + COMSATS ki asal hadd (meters mein), data/area.geojson se
 PLACES = []         # apne ilaqe ki naam wali jagahein: (naam, lat, lng) -> search ke liye
 
 
 def load():
     """Server shuru hote hi data/ folder se sab kuch memory mein le aana."""
-    global G, EDGES, BUILDINGS, TREES, BUILDINGS_GEOJSON, PLACES
+    global G, EDGES, BUILDINGS, TREES, BUILDINGS_GEOJSON, PLACES, AREA
+    AREA = area_shape()
     G = ox.project_graph(ox.load_graphml(f"{DATA}/streets.graphml"), to_crs="EPSG:32643")
 
     EDGES = []
@@ -350,6 +353,14 @@ def find_routes(start, end, when, user_type, max_extra_min):
 
 # ---------- Address search ----------
 
+def area_shape(meters=True):
+    """LDA Avenue + COMSATS ki hadd (data/area.geojson), 30 m bahar tak."""
+    with open(f"{DATA}/area.geojson") as f:
+        area = shape(json.load(f)["features"][0]["geometry"])
+    area_m = transform(to_m, area).buffer(AREA_BUFFER)
+    return area_m if meters else transform(to_ll, area_m)
+
+
 def load_places():
     """Search ke liye apni jagahein: (1) data/landmarks.csv (aap ki khud likhi, jaise COMSATS Gate 3),
     (2) apne OSM data ki har naam wali cheez (blocks, buildings, dukanein, sarkein)."""
@@ -362,8 +373,8 @@ def load_places():
         pass
     named = ox.features_from_xml(f"{DATA}/area.osm", tags={"name": True})
     for name, geom in zip(named["name"], named.geometry):
-        if isinstance(name, str):
-            point = geom.representative_point()
+        point = geom.representative_point()
+        if isinstance(name, str) and AREA.contains(Point(to_m(point.x, point.y))):   # sirf hadd ke andar
             places.append((name, point.y, point.x))
     return places
 

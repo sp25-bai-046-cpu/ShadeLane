@@ -53,14 +53,15 @@ Phir browser mein kholein: **http://localhost:8000**
 ## Viva ke liye: har step aasaan alfaaz mein
 
 ### Step 1: Data (`prepare_data.py`)
-- **Sarkein:** OpenStreetMap ki API se area ka data (`area.osm`), phir **OSMnx** us se graph banata hai. Har mor (chauraha) aik *node*, har sarak ka tukra aik *edge* (lambai meters mein). Motorway / private sarkein nikaal di. **1966 street segments.**
-- **Buildings:** OSM mein sirf ~200 buildings thin. Is liye **Google Open Buildings** (satellite + AI se bani shapes) use ki: bari file ko *stream* karke sirf apne box ki buildings rakhi (confidence ≥ 0.70). 7102 shapes mili, jin mein se **6988 buildings** rakhi (neeche dekhein).
-- **OSM ki asal manzilein pehle:** jin buildings ki manzilein/height logon ne OpenStreetMap mein likhi hain (hamare ilaqe mein 48 OSM buildings = 97 Google shapes), un ki height = manzilein × 3.2 m. Baqi sab ki height Google se.
+- **Ilaqa (hadd):** sirf **LDA Avenue ki asal sarkari hadd** (OpenStreetMap way 900432184) + **COMSATS Lahore campus** (way 321228974). `make_area()` dono shapes OSM API se laata hai aur `data/area.geojson` mein rakhta hai. Sarkein, buildings, darakht aur search sab isi hadd (+30 m kinara) ke andar hain. Bahria Town, Safari Villas waghera bahar. Map par peeli dashed line yahi hadd hai, bahar ka hissa halka andhera.
+- **Sarkein:** OpenStreetMap ki API se area ka data (`area.osm`), phir **OSMnx** us se graph banata hai. Har mor (chauraha) aik *node*, har sarak ka tukra aik *edge* (lambai meters mein). Motorway / private sarkein nikaal di. Sarkein hadd ke polygon par kaat di (`truncate_graph_polygon`). **4120 street segments.**
+- **Buildings:** OSM mein sirf ~200 buildings thin. Is liye **Google Open Buildings** (satellite + AI se bani shapes) use ki: bari file ko *stream* karke sirf LDA + COMSATS hadd ki buildings rakhi (confidence ≥ 0.70). 5476 shapes mili, jin mein se **5343 buildings** rakhi (neeche dekhein).
+- **OSM ki asal manzilein pehle:** jin buildings ki manzilein/height logon ne OpenStreetMap mein likhi hain (hamare ilaqe mein 66 Google shapes), un ki height = manzilein × 3.2 m. Baqi sab ki height Google se.
 - **Height (asal satellite data):** Google ka **Open Buildings 2.5D Temporal** (2023) har 0.5 m pixel par building ki height deta hai. Har building ki shape ke andar ke pixels ka **median** = us building ki height. Koi andaza ya rule nahi: har height Google ke data se hai.
-  - Pehle 2023 ka map: **6770 buildings**. Jo 2023 mein na mili, un ke liye 2022, 2021 … 2016 ke map dekhe: **218 aur** mil gayi.
-  - **114 shapes chhor di**: kisi bhi saal Google ke height map mein (aur OSM mein bhi) inki height nahi thi. Yeh sab 6–43 m² ki choti cheezein hain (kamra, shed, ya ghalat pehchani shape), saaye par asar na hone ke barabar.
-  - Height median 5.5 m, sab se oonchi 24 m.
-- **Trees (asal satellite data):** Meta + WRI ka **Canopy Height Maps v2** (March 2026 mein release, naya DINOv3 AI model; purane v1 se kaafi zyada accurate). Har ~1.2 m pixel par darakht ki height; hamare ilaqe ki satellite tasveer **18 Feb 2020** ki hai. Sirf apna hissa padha, 3 m se oonche pixels ko darakht maana, buildings ki chhaton wale pixels hata diye. Jude hue pixels ka har group = aik darakht ya jhund, us ki **average height**; 5 m² se chhote tukre chhor diye. **3892 darakht/jhund**, height 3–14 m (median 3.7 m).
+  - Pehle 2023 ka map: **5059 buildings**. Jo 2023 mein na mili, un ke liye 2022, 2021 … 2016 ke map dekhe: **218 aur** mil gayi.
+  - **133 shapes chhor di**: kisi bhi saal Google ke height map mein (aur OSM mein bhi) inki height nahi thi. Yeh sab 6–43 m² ki choti cheezein hain (kamra, shed, ya ghalat pehchani shape), saaye par asar na hone ke barabar.
+  - Height median 5 m, sab se oonchi 23 m.
+- **Trees (asal satellite data):** Meta + WRI ka **Canopy Height Maps v2** (March 2026 mein release, naya DINOv3 AI model; purane v1 se kaafi zyada accurate). Har ~1.2 m pixel par darakht ki height; hamare ilaqe ki satellite tasveer **18 Feb 2020** ki hai. Sirf apna hissa padha, 3 m se oonche pixels ko darakht maana, buildings ki chhaton wale pixels hata diye. Jude hue pixels ka har group = aik darakht ya jhund, us ki **average height**; 5 m² se chhote tukre chhor diye. **3065 darakht/jhund**, height 3–12.4 m (median 3.6 m).
 
 ### Step 2: Saaye (`engine.py` → `sun_position`, `shadow_of`, `shadows`)
 1. **pvlib** se kisi bhi waqt sooraj ki **unchai (elevation)** aur **simt (azimuth)** nikalti hai (Lahore 31.40°N).
