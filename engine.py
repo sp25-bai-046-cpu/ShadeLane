@@ -1,0 +1,312 @@
+"""
+Saara hisaab-kitaab isi file mein hai:
+  STEP 2: sooraj ki position aur saaye        -> sun_position(), shadows()
+  STEP 3: "feels like" garmi (UTCI)           -> get_weather(), heat()
+  STEP 4: fastest aur coolest route            -> find_routes()
+
+Sab kaam meters mein hota hai (UTM zone 43N), aur map ke liye wapis lat/lng mein badalta hai.
+"""
+
+import json
+import math
+import time
+from datetime import datetime
+from functools import lru_cache
+from zoneinfo import ZoneInfo
+
+import networkx as nx
+import numpy as np
+import osmnx as ox
+import pandas as pd
+import pvlib
+import requests
+import shapely
+from pyproj import Transformer
+from pythermalcomfort.models import solar_gain, utci
+from shapely.geometry import LineString, mapping, shape
+from shapely.ops import transform, unary_union
+
+# ---------- Settings ----------
+DATA = "data"
+BBOX = (74.1949, 31.3871, 74.2265, 31.4141)  # west, south, east, north (COMSATS ke aas paas ~3x3 km)
+CENTER = (31.4006, 74.2107)                  # COMSATS Lahore (lat, lng)
+TZ = ZoneInfo("Asia/Karachi")
+WALK_SPEED = 1.25        # meter per second (aam paidal raftaar)
+SAMPLE_EVERY = 10        # har sarak par har 10 m par aik point check hota hai
+SIDEWALK = 4             # paidal sarak ke kinare chalta hai: beech se 4 m left/right
+TREE_HEIGHT = 6          # haath se draw kiye darakht ki height (m), agar file mein na ho
+TREE_RADIUS = 3          # haath se draw kiye darakht ke taaj (crown) ka radius (m)
+ALPHA = {"normal": 1, "sensitive": 2, "high_risk": 3}  # user type -> garmi se kitna bachna hai
+
+to_m = Transformer.from_crs("EPSG:4326", "EPSG:32643", always_xy=True).transform    # lng/lat -> meter
+to_ll = Transformer.from_crs("EPSG:32643", "EPSG:4326", always_xy=True).transform   # meter -> lng/lat
+
+# Data jo load() bharta hai
+G = None            # sarkon ka graph (meters mein)
+EDGES = []          # har sarak: (u, v, key, left kinare ke points, right kinare ke points)
+BUILDINGS = []      # (shape meters mein, height)
+TREES = []          # darakht: (taaj ki shape meters mein, height)
+BUILDINGS_GEOJSON = None
+
+
+def load():
+    """Server shuru hote hi data/ folder se sab kuch memory mein le aana."""
+    global G, EDGES, BUILDINGS, TREES, BUILDINGS_GEOJSON
+    G = ox.project_graph(ox.load_graphml(f"{DATA}/streets.graphml"), to_crs="EPSG:32643")
+
+    EDGES = []
+    for u, v, k, d in G.edges(keys=True, data=True):
+        line = d.get("geometry") or LineString([(G.nodes[u]["x"], G.nodes[u]["y"]),
+                                                (G.nodes[v]["x"], G.nodes[v]["y"])])
+        d["geometry"] = line
+        EDGES.append((u, v, k, sample(line, SIDEWALK), sample(line, -SIDEWALK)))
+
+    with open(f"{DATA}/buildings.geojson") as f:
+        BUILDINGS_GEOJSON = json.load(f)
+    BUILDINGS = [(transform(to_m, shape(b["geometry"])), b["properties"]["height"])
+                 for b in BUILDINGS_GEOJSON["features"]]
+
+    with open(f"{DATA}/trees.geojson") as f:
+        TREES = []
+        for t in json.load(f)["features"]:
+            geom = transform(to_m, shape(t["geometry"]))
+            height = (t.get("properties") or {}).get("height", TREE_HEIGHT)
+            if geom.geom_type in ("Polygon", "MultiPolygon"):   # satellite se mila taaj (crown)
+                TREES.append((geom, height))
+            elif geom.geom_type == "Point":                      # haath se: aik darakht
+                TREES.append((geom.buffer(TREE_RADIUS), height))
+            elif geom.geom_type == "LineString":                 # haath se: darakhton ki line, har 8 m par aik
+                TREES += [(geom.interpolate(d).buffer(TREE_RADIUS), height)
+                          for d in np.arange(0, geom.length + 1, 8)]
+    print(f"Loaded: {G.number_of_edges()} street segments, {len(BUILDINGS)} buildings, {len(TREES)} trees")
+
+
+def sample(line, side):
+    """Sarak ke aik kinare (beech se `side` meter) par har 10 m par aik point."""
+    edge_line = line.offset_curve(side) if line.length > 1 else line
+    if edge_line.is_empty or edge_line.length == 0:
+        edge_line = line
+    count = max(2, int(edge_line.length // SAMPLE_EVERY) + 1)
+    points = [edge_line.interpolate(i / (count - 1), normalized=True) for i in range(count)]
+    return np.array([[p.x, p.y] for p in points])
+
+
+# ---------- STEP 2: sooraj aur saaye ----------
+
+def sun_position(when):
+    """pvlib se sooraj ki unchai (elevation) aur simt (azimuth) degrees mein."""
+    pos = pvlib.solarposition.get_solarposition(pd.DatetimeIndex([when]), CENTER[0], CENTER[1])
+    return float(pos["apparent_elevation"].iloc[0]), float(pos["azimuth"].iloc[0])
+
+
+def shadow_of(footprint, height, elevation, azimuth):
+    """Saaya = building ki shape ko sooraj ki ulti taraf (height / tan(elevation)) meter kheenchna."""
+    length = height / math.tan(math.radians(elevation))
+    length = min(length, 200)  # subah/shaam saaye bohat lambe ho jaate hain, had laga di
+    dx = -length * math.sin(math.radians(azimuth))   # ulti taraf
+    dy = -length * math.cos(math.radians(azimuth))
+    moved = shapely.affinity.translate(footprint, dx, dy)
+    return shapely.convex_hull(shapely.union(footprint, moved))
+
+
+@lru_cache(maxsize=64)
+def shadows(date_str, minutes):
+    """Kisi din ke kisi waqt (aadhe ghante ke slot) ke saare saaye + har sarak ka sun %. Cache hota hai."""
+    when = datetime.fromisoformat(date_str).replace(hour=minutes // 60, minute=minutes % 60, tzinfo=TZ)
+    elevation, azimuth = sun_position(when)
+    if elevation <= 2:  # sooraj nahi hai -> sab saaye mein
+        return None, {(u, v, k): 0.0 for u, v, k, _, _ in EDGES}, elevation
+
+    parts = [shadow_of(b, h, elevation, azimuth) for b, h in BUILDINGS]
+    parts += [shadow_of(crown, h, elevation, azimuth) for crown, h in TREES]
+    shade = unary_union(parts) if parts else None
+
+    sun = {}
+    for u, v, k, left, right in EDGES:
+        if shade is None:
+            sun[(u, v, k)] = 1.0
+            continue
+        # har kinare par: kitne points dhoop mein hain. Paidal zyada saaye wala kinara chunta hai.
+        left_sun = 1 - shapely.contains_xy(shade, left[:, 0], left[:, 1]).mean()
+        right_sun = 1 - shapely.contains_xy(shade, right[:, 0], right[:, 1]).mean()
+        sun[(u, v, k)] = min(left_sun, right_sun)
+    return shade, sun, elevation
+
+
+@lru_cache(maxsize=64)
+def walk_shade(date_str, minutes):
+    """Saaye ka area + 4 m: paidal itna hat kar saaye wale kinare par chal sakta hai (map ke rang ke liye)."""
+    shade, _, _ = shadows(date_str, minutes)
+    return shade.buffer(SIDEWALK) if shade is not None else None
+
+
+def slot(when):
+    """Waqt ko qareebi aadhe ghante par le aana (cache ke liye)."""
+    minutes = round((when.hour * 60 + when.minute) / 30) * 30
+    return when.date().isoformat(), min(max(minutes, 0), 23 * 60 + 30)
+
+
+def shadows_geojson(when):
+    shade, _, _ = shadows(*slot(when))
+    if shade is None:
+        return {"type": "FeatureCollection", "features": []}
+    shade = transform(to_ll, shade.simplify(0.5))
+    return {"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": mapping(shade), "properties": {}}]}
+
+
+# ---------- STEP 3: mausam aur garmi ----------
+
+_weather_cache = {"time": 0, "data": None}
+
+
+# Lahore ka aam mausam har mahine (Jan..Dec): din ka zyada temp, raat ka kam temp (°C), nami (%)
+LAHORE_CLIMATE = [(19, 6, 70), (22, 9, 62), (28, 14, 55), (34, 20, 40), (39, 25, 35), (40, 28, 45),
+                  (36, 27, 70), (35, 27, 75), (35, 24, 68), (32, 18, 60), (26, 11, 65), (21, 7, 70)]
+
+
+def guess_weather(today):
+    """Internet na ho to: is mahine ka aam Lahore mausam (subah 6 baje sab se thanda, 3 baje sab se garam)."""
+    t_max, t_min, humidity = LAHORE_CLIMATE[today.month - 1]
+    hours = []
+    for h in range(24):
+        warm = (1 + math.cos(math.pi * (h - 15) / 9)) / 2 if 6 <= h <= 24 else 0  # 0 = sab se thanda, 1 = sab se garam
+        elevation, _ = sun_position(today.replace(hour=h, minute=0, second=0, microsecond=0))
+        sun = math.sin(math.radians(elevation)) if elevation > 0 else 0
+        hours.append({"temp": round(t_min + (t_max - t_min) * warm, 1), "humidity": humidity, "wind": 2,
+                      "direct": round(900 * sun), "diffuse": round(120 * sun)})
+    return hours
+
+
+def get_weather():
+    """Open-Meteo se aaj ka ghante-war mausam. 10 minute tak cache."""
+    if _weather_cache["data"] and time.time() - _weather_cache["time"] < 600:
+        return _weather_cache["data"]
+    try:
+        resp = requests.get("https://api.open-meteo.com/v1/forecast", timeout=10, params={
+            "latitude": CENTER[0], "longitude": CENTER[1], "timezone": "Asia/Karachi", "forecast_days": 1,
+            "wind_speed_unit": "ms",
+            "hourly": "temperature_2m,relative_humidity_2m,wind_speed_10m,direct_normal_irradiance,diffuse_radiation",
+        })
+        resp.raise_for_status()
+        hourly = resp.json()["hourly"]
+        data = {"live": True, "hours": [
+            {"temp": hourly["temperature_2m"][i], "humidity": hourly["relative_humidity_2m"][i],
+             "wind": hourly["wind_speed_10m"][i], "direct": hourly["direct_normal_irradiance"][i],
+             "diffuse": hourly["diffuse_radiation"][i]} for i in range(24)]}
+    except Exception as err:
+        print("Open-Meteo nahi mila, is mahine ka andazan mausam use ho raha hai:", err)
+        data = {"live": False, "hours": guess_weather(datetime.now(TZ))}
+    _weather_cache.update(time=time.time(), data=data)
+    return data
+
+
+def heat(when, elevation):
+    """Dhoop mein aur saaye mein UTCI ('feels like' °C), pythermalcomfort se."""
+    w = get_weather()["hours"][when.hour]
+    wind = max(0.5, w["wind"])
+    # Saaye mein: radiant temperature ~ hawa ka temperature
+    shade = utci(tdb=w["temp"], tr=w["temp"], v=wind, rh=w["humidity"], limit_inputs=False).utci
+    sun = shade
+    if elevation > 2 and w["direct"] > 0:
+        # Dhoop mein: sooraj ki radiation jism ka radiant temperature barhati hai (SolarCal model)
+        extra = solar_gain(sol_altitude=elevation, sharp=90, sol_radiation_dir=w["direct"],
+                           sol_transmittance=1, f_svv=0.7, f_bes=0.5, asw=0.7, posture="standing").delta_mrt
+        sun = utci(tdb=w["temp"], tr=w["temp"] + extra, v=wind, rh=w["humidity"], limit_inputs=False).utci
+    return float(sun), float(shade), w
+
+
+# ---------- STEP 4: routing ----------
+
+def nearest_node(lat, lng):
+    x, y = to_m(lng, lat)
+    ids = list(G.nodes)
+    xy = np.array([[G.nodes[n]["x"], G.nodes[n]["y"]] for n in ids])
+    return ids[int(np.argmin(((xy - [x, y]) ** 2).sum(axis=1)))]
+
+
+def best_path(a, b, sun, alpha, penalty):
+    """Dijkstra. Cost = chalne ka waqt x (1 + alpha x garmi ka penalty)."""
+    def cost(u, v, edges):
+        return min(d["length"] / WALK_SPEED * (1 + alpha * penalty * sun[(u, v, k)])
+                   for k, d in edges.items())
+    return nx.shortest_path(G, a, b, weight=cost)
+
+
+def describe(path, sun, utci_sun, utci_shade, near_shade):
+    """Route ki stats + map ke liye rangeen tukre (dhoop = orange, saaya = teal)."""
+    pieces, length, sunny_m, feels_all = [], 0.0, 0.0, []
+    for u, v in zip(path[:-1], path[1:]):
+        k = min(G[u][v], key=lambda kk: G[u][v][kk]["length"])
+        d = G[u][v][k]
+        s = sun[(u, v, k)]
+        feels = s * utci_sun + (1 - s) * utci_shade
+        length += d["length"]
+        sunny_m += d["length"] * s
+        feels_all.append((feels, d["length"]))
+        # Map ke liye: sarak ka jo hissa saaye mein hai woh teal, baqi orange
+        if near_shade is None:
+            parts = [(d["geometry"], s > 0.5)]
+        else:
+            parts = [(d["geometry"].difference(near_shade), True), (d["geometry"].intersection(near_shade), False)]
+        for geom, sunny in parts:
+            for line in shapely.get_parts(geom):
+                if line.geom_type == "LineString":
+                    pieces.append({"type": "Feature", "geometry": mapping(transform(to_ll, line)),
+                                   "properties": {"sunny": bool(sunny)}})
+    avg = sum(f * l for f, l in feels_all) / max(length, 1)
+    return {
+        "minutes": round(length / WALK_SPEED / 60, 1),
+        "distance_m": round(length),
+        "sun_percent": round(100 * sunny_m / max(length, 1)),
+        "feels_avg": round(avg, 1),
+        "feels_max": round(max((f for f, _ in feels_all), default=utci_shade), 1),
+        "geojson": {"type": "FeatureCollection", "features": pieces},
+    }
+
+
+def find_routes(start, end, when, user_type, max_extra_min):
+    _, sun, elevation = shadows(*slot(when))
+    near_shade = walk_shade(*slot(when))
+    utci_sun, utci_shade, w = heat(when, elevation)
+    penalty = max(0.0, utci_sun - utci_shade) / 10   # har 10°C extra garmi = 1 penalty
+    a, b = nearest_node(*start), nearest_node(*end)
+
+    fastest = describe(best_path(a, b, sun, 0, penalty), sun, utci_sun, utci_shade, near_shade)
+
+    alpha = ALPHA.get(user_type, 1)
+    coolest = None
+    while alpha >= 0.05:
+        coolest = describe(best_path(a, b, sun, alpha, penalty), sun, utci_sun, utci_shade, near_shade)
+        if coolest["minutes"] - fastest["minutes"] <= max_extra_min:
+            break                       # shart poori ho gayi
+        alpha /= 2                      # zyada lamba hai -> garmi ki ahmiyat kam karke dobara
+    else:
+        coolest = fastest
+
+    same = coolest["distance_m"] == fastest["distance_m"] and coolest["sun_percent"] == fastest["sun_percent"]
+    return {
+        "fastest": fastest, "coolest": coolest, "same": same,
+        "utci_sun": round(utci_sun, 1), "utci_shade": round(utci_shade, 1),
+        "weather": {"temp": w["temp"], "humidity": w["humidity"], "wind": w["wind"], "live": get_weather()["live"]},
+    }
+
+
+# ---------- Address search ----------
+
+def search(q):
+    """Photon (OSM ka search) se address dhoondna, LDA Avenue ke qareeb waale pehle."""
+    try:
+        resp = requests.get("https://photon.komoot.io/api/", timeout=10,
+                            headers={"User-Agent": "ThandiRaah/1.0 (university project)"},
+                            params={"q": q, "limit": 6, "lat": CENTER[0], "lon": CENTER[1],
+                                    "bbox": ",".join(map(str, BBOX))})
+        resp.raise_for_status()
+    except Exception as err:
+        print("Search nahi chali:", err)
+        return []
+    results = []
+    for f in resp.json()["features"]:
+        p = f["properties"]
+        label = ", ".join(x for x in [p.get("name"), p.get("street"), p.get("district"), p.get("city")] if x)
+        results.append({"label": label, "lng": f["geometry"]["coordinates"][0], "lat": f["geometry"]["coordinates"][1]})
+    return results

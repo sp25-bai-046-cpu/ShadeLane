@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Thandi Raah</title>
+  <link rel="stylesheet" href="/static/lib/maplibre-gl.css" />
+  <style>
+    :root {
+      --bg: #ffffff; --ink: #0f172a; --muted: #64748b; --line: #e2e8f0; --soft: #f1f5f9;
+      --sun: #f97316; --shade: #14b8a6; --fast: #94a3b8;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); }
+    #map { position: fixed; inset: 0; }
+
+    .card { background: var(--bg); border-radius: 18px; box-shadow: 0 10px 30px rgba(15, 23, 42, .15); }
+    .panel { position: fixed; top: 16px; left: 16px; width: 340px; padding: 16px; z-index: 2; }
+    h1 { font-size: 20px; margin: 0; }
+    .sub { font-size: 12px; color: var(--muted); margin: 2px 0 12px; }
+
+    .field { position: relative; display: flex; gap: 6px; margin-bottom: 8px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 15px; flex: none; }
+    input[type=text] { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; font-size: 14px; background: var(--soft); }
+    .icon-btn { width: 40px; border: 1px solid var(--line); background: var(--bg); border-radius: 12px; cursor: pointer; font-size: 16px; }
+    .suggest { position: absolute; top: 44px; left: 16px; right: 0; z-index: 5; padding: 4px; display: none; }
+    .suggest div { padding: 8px 10px; font-size: 13px; border-radius: 8px; cursor: pointer; }
+    .suggest div:hover { background: var(--soft); }
+
+    .label { font-size: 12px; color: var(--muted); margin: 10px 0 6px; display: flex; justify-content: space-between; }
+    .seg { display: flex; background: var(--soft); border-radius: 12px; padding: 3px; }
+    .seg button { flex: 1; border: 0; background: transparent; padding: 8px 4px; border-radius: 10px; font-size: 13px; cursor: pointer; color: var(--muted); }
+    .seg button.on { background: var(--bg); color: var(--ink); font-weight: 600; box-shadow: 0 1px 4px rgba(0,0,0,.1); }
+    input[type=range] { width: 100%; accent-color: var(--shade); }
+    .go { width: 100%; margin-top: 12px; padding: 12px; border: 0; border-radius: 14px; background: var(--ink); color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
+    .go:disabled { opacity: .5; cursor: default; }
+    .edit { display: none; }
+    .hint { font-size: 12px; color: var(--muted); margin-top: 8px; text-align: center; }
+
+    .timebar { position: fixed; left: 50%; transform: translateX(-50%); bottom: 20px; width: min(520px, calc(100% - 32px)); padding: 12px 16px; z-index: 2; }
+    .timebar .row { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
+    .timebar b { font-size: 18px; }
+
+    .sheet { position: fixed; top: 16px; right: 16px; width: 320px; padding: 18px; z-index: 2; display: none; max-height: calc(100% - 32px); overflow: auto; }
+    .big { font-size: 52px; font-weight: 700; line-height: 1; }
+    .big small { font-size: 16px; font-weight: 500; color: var(--muted); }
+    .weather { font-size: 12px; color: var(--muted); margin: 6px 0 14px; }
+    .route { border: 1.5px solid var(--line); border-radius: 14px; padding: 12px; margin-top: 10px; }
+    .route.cool { border-color: var(--shade); }
+    .route h3 { margin: 0 0 8px; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+    .swatch { width: 22px; height: 6px; border-radius: 3px; }
+    .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; font-size: 13px; }
+    .stats span { color: var(--muted); }
+    .bar { height: 6px; border-radius: 3px; background: var(--shade); overflow: hidden; margin-top: 8px; }
+    .bar i { display: block; height: 100%; background: var(--sun); }
+    .note { font-size: 13px; background: var(--soft); border-radius: 10px; padding: 8px 10px; margin-top: 10px; }
+    .legend { font-size: 12px; color: var(--muted); margin-top: 12px; display: flex; gap: 12px; flex-wrap: wrap; }
+
+    /* Mobile: panel upar, results neeche se */
+    @media (max-width: 760px) {
+      .panel { left: 10px; right: 10px; top: 10px; width: auto; padding: 12px; }
+      .sheet { top: auto; bottom: 0; left: 0; right: 0; width: auto; border-radius: 18px 18px 0 0; max-height: 48%; }
+      .timebar { bottom: 12px; }
+      body.has-result .timebar { display: none; }
+      /* result aane par form chhupa do, sirf naam + "Change" button */
+      body.has-result.folded .form { display: none; }
+      body.has-result.folded .edit { display: block; }
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+
+  <div class="panel card">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h1>🌳 Thandi Raah</h1>
+      <button class="icon-btn edit" id="edit" style="width:auto;padding:6px 12px">✏️ Change</button>
+    </div>
+    <div class="form">
+    <div class="sub">Dhoop se bach kar chalne ka raasta · LDA Avenue, Lahore</div>
+
+    <div class="field">
+      <span class="dot" style="background: var(--shade)"></span>
+      <input id="from" type="text" placeholder="Kahan se? (start)" autocomplete="off" />
+      <button class="icon-btn" id="locate" title="Meri location">📍</button>
+      <div class="suggest card" id="from-list"></div>
+    </div>
+    <div class="field">
+      <span class="dot" style="background: var(--sun)"></span>
+      <input id="to" type="text" placeholder="Kahan jana hai? (destination)" autocomplete="off" />
+      <div class="suggest card" id="to-list"></div>
+    </div>
+
+    <div class="label"><span>Aap kaun hain?</span></div>
+    <div class="seg" id="usertype">
+      <button data-v="normal" class="on">Normal</button>
+      <button data-v="sensitive">Sensitive</button>
+      <button data-v="high_risk">High risk</button>
+    </div>
+
+    <div class="label"><span>Zyada se zyada extra chalna</span><b id="extra-val">5 min</b></div>
+    <input id="extra" type="range" min="0" max="15" step="1" value="5" />
+
+    <button class="go" id="go" disabled>Find cool route</button>
+    <div class="hint">Ya map par tap karein: pehla tap start, doosra destination</div>
+    </div>
+  </div>
+
+  <div class="timebar card">
+    <div class="row"><span>☀️ Waqt</span><b id="time-val">--:--</b><span id="sun-val"></span></div>
+    <input id="time" type="range" min="360" max="1140" step="30" />
+  </div>
+
+  <div class="sheet card" id="sheet">
+    <div style="font-size: 13px; color: var(--muted)">Cool route par mehsoos hogi</div>
+    <div class="big" id="feels">--°<small> feels like</small></div>
+    <div class="weather" id="weather"></div>
+    <div id="routes"></div>
+    <div class="legend">
+      <span><span class="swatch" style="display:inline-block;background:var(--sun)"></span> dhoop</span>
+      <span><span class="swatch" style="display:inline-block;background:var(--shade)"></span> saaya</span>
+      <span><span class="swatch" style="display:inline-block;background:var(--fast)"></span> fastest</span>
+    </div>
+  </div>
+
+  <script src="/static/lib/maplibre-gl.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

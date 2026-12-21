@@ -1,0 +1,10 @@
+{
+  "name": "Thandi Raah",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "postCreateCommand": "pip install -r requirements.txt",
+  "postAttachCommand": "python main.py",
+  "forwardPorts": [8000],
+  "portsAttributes": {
+    "8000": { "label": "Thandi Raah website", "onAutoForward": "openBrowser" }
+  }
+}
