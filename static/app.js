@@ -16,9 +16,25 @@ const startMarker = new maplibregl.Marker({ color: "#14b8a6" });
 const endMarker = new maplibregl.Marker({ color: "#f97316" });
 
 map.on("load", async () => {
+  // Neeche asal satellite tasveer (Esri). Positron ke sirf naam (labels) rakhte hain, baqi chhupa dete hain.
+  const firstLabel = map.getStyle().layers.find((l) => l.type === "symbol").id;
+  map.getStyle().layers.forEach((l) => { if (l.type !== "symbol") map.setLayoutProperty(l.id, "visibility", "none"); });
+  map.addSource("satellite", { type: "raster", tileSize: 256, maxzoom: 19,
+    tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
+    attribution: "Satellite © Esri, Maxar, Earthstar Geographics" });
+  map.addLayer({ id: "satellite", type: "raster", source: "satellite",
+    paint: { "raster-saturation": -0.15, "raster-brightness-max": 0.9 } }, firstLabel);
+  // Satellite na khule (internet/firewall) to purana saada map wapis dikha do
+  let fallback = false;
+  map.on("error", (e) => {
+    if (fallback || e.sourceId !== "satellite") return;
+    fallback = true;
+    map.getStyle().layers.forEach((l) => { if (l.source !== "satellite") map.setLayoutProperty(l.id, "visibility", "visible"); });
+  });
+
   // Saaye (buildings ke neeche)
   map.addSource("shadows", { type: "geojson", data: empty });
-  map.addLayer({ id: "shadows", type: "fill", source: "shadows", paint: { "fill-color": "#1e293b", "fill-opacity": 0.22 } });
+  map.addLayer({ id: "shadows", type: "fill", source: "shadows", paint: { "fill-color": "#0f172a", "fill-opacity": 0.35 } });
 
   // Routes: fastest (grey, dashed) + coolest (dhoop orange, saaya teal)
   map.addSource("fastest", { type: "geojson", data: empty });
@@ -30,22 +46,23 @@ map.on("load", async () => {
     layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": ["case", ["get", "sunny"], "#f97316", "#14b8a6"], "line-width": 7 } });
 
-  // 3D buildings, height backend se
+  // 3D buildings: manzilein, khirkiyon ki patti aur chhat (height asal data se, backend se)
   const buildings = await (await fetch("/api/buildings")).json();
   map.addSource("buildings", { type: "geojson", data: buildings });
   map.addLayer({ id: "buildings-3d", type: "fill-extrusion", source: "buildings", paint: {
-    "fill-extrusion-height": ["get", "height"],
-    "fill-extrusion-color": ["interpolate", ["linear"], ["get", "height"], 4, "#d6d0c2", 18, "#a89f8c"],
-    "fill-extrusion-opacity": 0.92 } });
+    "fill-extrusion-base": ["get", "base"],
+    "fill-extrusion-height": ["get", "top"],
+    "fill-extrusion-color": ["match", ["get", "kind"], "window", "#5b6b78", "roof", "#b9aa94", "#e8dcc8"],
+    "fill-extrusion-opacity": 1 } });
 
-  // 3D darakht (Meta satellite map se): taaj zameen se thora upar shuru hota hai
+  // 3D darakht: bhoora tana + 3 tah wala hara taaj (height Meta satellite map se)
   const trees = await (await fetch("/api/trees")).json();
   map.addSource("trees", { type: "geojson", data: trees });
   map.addLayer({ id: "trees-3d", type: "fill-extrusion", source: "trees", paint: {
-    "fill-extrusion-height": ["get", "height"],
-    "fill-extrusion-base": ["*", ["get", "height"], 0.35],
-    "fill-extrusion-color": "#5fae6e",
-    "fill-extrusion-opacity": 0.85 } });
+    "fill-extrusion-base": ["get", "base"],
+    "fill-extrusion-height": ["get", "top"],
+    "fill-extrusion-color": ["match", ["get", "kind"], "trunk", "#6b4f35", "crown_low", "#2f6e3b", "crown_top", "#6cbf6a", "#3f9049"],
+    "fill-extrusion-opacity": 1 } });
 
   setNowOnSlider();
   updateTime();
@@ -138,6 +155,9 @@ async function updateTime() {
     fetch("/api/weather?time=" + t.iso).then((r) => r.json()),
   ]);
   map.getSource("shadows").setData(shadows);
+  // Sooraj jis taraf se hai, deewarein usi taraf se roshan
+  const el = Math.max(5, weather.sun_elevation);
+  map.setLight({ anchor: "map", position: [1.5, weather.sun_azimuth, 90 - el], intensity: weather.sun_elevation > 0 ? 0.55 : 0.25 });
   $("sun-val").textContent = weather.sun_elevation > 0 ? `${Math.round(weather.temp)}°C hawa` : "🌙 raat";
   if (state.result) findRoute();
 }

@@ -8,6 +8,7 @@ from datetime import datetime
 
 import uvicorn
 from fastapi import FastAPI
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -15,7 +16,9 @@ from pydantic import BaseModel
 import engine
 
 app = FastAPI(title="Thandi Raah")
+app.add_middleware(GZipMiddleware, minimum_size=1000)   # bara 3D data zip ho kar jaldi pahunchta hai
 engine.load()
+engine.buildings_3d(), engine.trees_3d()   # map ki 3D shakal pehle hi bana lo
 
 
 def parse_time(value):
@@ -35,22 +38,23 @@ def search(q: str):
 def weather(time: str = None):
     """Us waqt ka mausam + dhoop aur saaye ka 'feels like'."""
     when = parse_time(time)
-    elevation, _ = engine.sun_position(when)
+    elevation, azimuth = engine.sun_position(when)
     utci_sun, utci_shade, w = engine.heat(when, elevation)
     return {**w, "live": engine.get_weather()["live"], "utci_sun": round(utci_sun, 1),
-            "utci_shade": round(utci_shade, 1), "sun_elevation": round(elevation, 1)}
+            "utci_shade": round(utci_shade, 1), "sun_elevation": round(elevation, 1),
+            "sun_azimuth": round(azimuth, 1)}
 
 
 @app.get("/api/buildings")
 def buildings():
-    """3D map ke liye buildings aur un ki height."""
-    return engine.BUILDINGS_GEOJSON
+    """3D map ke liye buildings: manzilein, khirkiyan aur chhat (asal height se)."""
+    return engine.buildings_3d()
 
 
 @app.get("/api/trees")
 def trees():
-    """3D map ke liye darakht (Meta satellite map se) aur un ki height."""
-    return FileResponse(f"{engine.DATA}/trees.geojson", media_type="application/json")
+    """3D map ke liye darakht: tane aur taaj (Meta satellite map ki asal height se)."""
+    return engine.trees_3d()
 
 
 @app.get("/api/shadows")

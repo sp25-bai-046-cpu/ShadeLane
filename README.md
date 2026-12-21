@@ -98,6 +98,11 @@ Phir browser mein kholein: **http://localhost:8000**
 
 ### Step 6: Website (`static/`)
 - **MapLibre** par 3D map (`fill-extrusion` = building ko height deta hai), thoda jhuka hua
+- **Asal jaisa look** (sirf dikhawa, hisaab par koi asar nahi; `engine.py` mein `buildings_3d()` aur `trees_3d()`):
+  - Neeche **Esri ki satellite tasveer**; na khule to saada map khud wapis aa jata hai.
+  - **Building** ko manzilon mein baanta (aik manzil ≈ 3.2 m): deewar, khirkiyon ki gehri patti, deewar … aur upar chhat. Height wohi asal Google wali.
+  - **Darakht**: bhoora tana (bare jhund mein har ~6 m par aik) + 3 tah ka taaj (neeche patla, beech mein chaura, upar patla) taake gol lage. Height wohi asal Meta wali.
+  - **Roshni** sooraj ki asal simt (azimuth) se aati hai, is liye time badalne par deewarein bhi roshan/andheri hoti hain.
 - Upar card: start/destination search, 📍 meri location, ya **map par tap**
 - User type ke 3 buttons + "max extra minutes" slider
 - Neeche **time slider** (6 AM–7 PM): saaye map par chalte hain, route dobara banta hai

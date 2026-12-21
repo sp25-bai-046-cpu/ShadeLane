@@ -23,7 +23,7 @@ import requests
 import shapely
 from pyproj import Transformer
 from pythermalcomfort.models import solar_gain, utci
-from shapely.geometry import LineString, mapping, shape
+from shapely.geometry import LineString, Point, mapping, shape
 from shapely.ops import transform, unary_union
 
 # ---------- Settings ----------
@@ -152,6 +152,59 @@ def shadows_geojson(when):
         return {"type": "FeatureCollection", "features": []}
     shade = transform(to_ll, shade.simplify(0.5))
     return {"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": mapping(shade), "properties": {}}]}
+
+
+# ---------- Map ki 3D shakal (sirf dikhawa, hisaab par koi asar nahi) ----------
+
+FLOOR = 3.2   # aik manzil ki aam unchai (m), khirkiyon ki patti banane ke liye
+
+
+def part(geom, kind, base, top):
+    """Aik 3D tukra: shape + kis cheez ka hissa hai + kahan se kahan tak uncha (m)."""
+    return {"type": "Feature", "geometry": geom,
+            "properties": {"kind": kind, "base": round(base, 2), "top": round(top, 2)}}
+
+
+def to_map(geom_m):
+    """Meter wali shape ko map ke lng/lat mein (0.1 m tak gol)."""
+    return mapping(shapely.set_precision(transform(to_ll, geom_m), 1e-6))
+
+
+@lru_cache(maxsize=1)
+def buildings_3d():
+    """Har building ko manzilon mein baant kar: deewar, khirkiyon ki patti, deewar ... aur upar chhat."""
+    features = []
+    for b in BUILDINGS_GEOJSON["features"]:
+        geom, h = b["geometry"], b["properties"]["height"]
+        floors = max(1, round(h / FLOOR)) if h >= 2.5 else 0
+        level = 0.0
+        for i in range(floors):
+            floor_h = h / floors
+            window_base, window_top = i * floor_h + 0.35 * floor_h, i * floor_h + 0.75 * floor_h
+            features.append(part(geom, "wall", level, window_base))
+            features.append(part(geom, "window", window_base, window_top))
+            level = window_top
+        features.append(part(geom, "wall", level, h))
+        features.append(part(geom, "roof", h, h + 0.25))
+    return {"type": "FeatureCollection", "features": features}
+
+
+@lru_cache(maxsize=1)
+def trees_3d():
+    """Har darakht: bhoore tane (bare jhund mein har ~6 m par aik) aur 3 tah wala gol sa hara taaj."""
+    features = []
+    for crown, h in TREES:
+        crown = crown.buffer(1).buffer(-1).simplify(0.4) or crown   # satellite pixels ke tez kone gol
+        lower, upper = crown.buffer(-0.8), crown.buffer(-1.5)
+        features.append(part(to_map(lower if not lower.is_empty else crown), "crown_low", 0.4 * h, 0.55 * h))
+        features.append(part(to_map(crown), "crown", 0.55 * h, 0.85 * h))
+        features.append(part(to_map(upper if not upper.is_empty else crown), "crown_top", 0.85 * h, h))
+        x0, y0, x1, y1 = crown.bounds
+        trunks = [Point(x, y) for x in np.arange(x0 + 3, x1, 6) for y in np.arange(y0 + 3, y1, 6)]
+        trunks = [p for p in trunks if crown.contains(p)] or [crown.representative_point()]
+        for p in trunks:
+            features.append(part(to_map(p.buffer(0.3 + 0.03 * h, quad_segs=2)), "trunk", 0, 0.5 * h))
+    return {"type": "FeatureCollection", "features": features}
 
 
 # ---------- STEP 3: mausam aur garmi ----------
