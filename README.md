@@ -93,7 +93,7 @@ Phir browser mein kholein: **http://localhost:8000**
 - Har sarak ki **cost = chalne ka waqt × (1 + α × takleef)**
   - takleef = (sun% × dhoop ki takleef + saaya% × saaye ki takleef − dono mein se kam) ÷ 10
   - α user type se: **normal = 1, sensitive = 2, high risk = 3**
-- **Raftaar (pace):** Slow 0.9 m/s, Normal 1.25 m/s, Fast 1.6 m/s. Chalne ka waqt = lambai ÷ raftaar.
+- **Raftaar (pace):** Strolling 0.9 m/s, Normal 1.25 m/s, Briskly 1.6 m/s. Chalne ka waqt = lambai ÷ raftaar.
 - **Waqt ke saath badalti dhoop:** Dijkstra har mor par yaad rakhta hai ke paidal wahan **kitne minute baad** pahunchega. Har sarak par dhoop/saaya **us waqt** ka liya jata hai (har 15 minute ka alag hisaab, `moment()`). Aaram se chalne wala der se pahunchta hai, to us ke liye saaye alag hote hain aur raasta bhi badal sakta hai (test: December subah 9 baje 40 mein se 8 raaste slow aur fast ke liye alag).
   - Tez hisaab: `sun_fast()` saare saaye aik saath numpy se banata hai (har 15 min ~0.3 s). `shadows()` wala hi nateeja (4120 sarkon par farq 0.0).
 - **Fastest:** sirf lambai, **Dijkstra** (NetworkX)
