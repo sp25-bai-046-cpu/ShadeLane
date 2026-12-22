@@ -16,7 +16,7 @@ from pydantic import BaseModel
 
 import engine
 
-app = FastAPI(title="Thandi Raah")
+app = FastAPI(title="ShadeLane")
 app.add_middleware(GZipMiddleware, minimum_size=1000)   # bara 3D data zip ho kar jaldi pahunchta hai
 engine.load()
 engine.buildings_3d(), engine.trees_3d()   # map ki 3D shakal pehle hi bana lo

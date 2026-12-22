@@ -1,5 +1,5 @@
 ---
-title: Thandi Raah
+title: ShadeLane
 emoji: 🌳
 colorFrom: green
 colorTo: yellow
@@ -8,7 +8,7 @@ app_port: 7860
 pinned: false
 ---
 
-# 🌳 Thandi Raah: dhoop se bach kar chalne ka raasta
+# 🌳 ShadeLane: dhoop se bach kar chalne ka raasta
 
 [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/sp25-bai-046-cpu/thandi-raah)
 
@@ -45,6 +45,7 @@ Phir browser mein kholein: **http://localhost:8000**
 | `main.py` | **Step 5.** FastAPI backend: 5 API endpoints + website serve karta hai |
 | `static/index.html` | **Step 6.** Website ka design (map, search, sliders, results) |
 | `static/app.js` | Website ka kaam: map banana, API call karna, routes dikhana |
+| `static/logo.svg` | ShadeLane ka logo |
 | `static/lib/` | MapLibre (map library) ki copy, internet CDN ki zaroorat nahi |
 | `data/` | Tayyar data: `area.osm`, `streets.graphml`, `buildings.geojson`, `trees.geojson` |
 
@@ -53,7 +54,7 @@ Phir browser mein kholein: **http://localhost:8000**
 ## Viva ke liye: har step aasaan alfaaz mein
 
 ### Step 1: Data (`prepare_data.py`)
-- **Ilaqa (hadd):** sirf **LDA Avenue ki asal sarkari hadd** (OpenStreetMap way 900432184) + **COMSATS Lahore campus** (way 321228974). `make_area()` dono shapes OSM API se laata hai aur `data/area.geojson` mein rakhta hai. Sarkein, buildings, darakht aur search sab isi hadd (+30 m kinara) ke andar hain. Bahria Town, Safari Villas waghera bahar. Map par peeli dashed line yahi hadd hai, bahar ka hissa halka andhera.
+- **Ilaqa (hadd):** sirf **LDA Avenue ki asal sarkari hadd** (OpenStreetMap way 900432184) + **COMSATS Lahore campus** (way 321228974). `make_area()` dono shapes OSM API se laata hai aur `data/area.geojson` mein rakhta hai. Sarkein, buildings, darakht aur search sab isi hadd (+30 m kinara) ke andar hain. Bahria Town, Safari Villas waghera bahar. Map par halki neeli dashed line yahi hadd hai, bahar ka hissa halka andhera.
 - **Sarkein:** OpenStreetMap ki API se area ka data (`area.osm`), phir **OSMnx** us se graph banata hai. Har mor (chauraha) aik *node*, har sarak ka tukra aik *edge* (lambai meters mein). Motorway / private sarkein nikaal di. Sarkein hadd ke polygon par kaat di (`truncate_graph_polygon`). **4120 street segments.**
 - **Buildings:** OSM mein sirf ~200 buildings thin. Is liye **Google Open Buildings** (satellite + AI se bani shapes) use ki: bari file ko *stream* karke sirf LDA + COMSATS hadd ki buildings rakhi (confidence ≥ 0.70). 5476 shapes mili, jin mein se **5343 buildings** rakhi (neeche dekhein).
 - **OSM ki asal manzilein pehle:** jin buildings ki manzilein/height logon ne OpenStreetMap mein likhi hain (hamare ilaqe mein 66 Google shapes), un ki height = manzilein × 3.2 m. Baqi sab ki height Google se.
@@ -100,21 +101,20 @@ Phir browser mein kholein: **http://localhost:8000**
 
 ### Step 6: Website (`static/`)
 - **MapLibre** par 3D map (`fill-extrusion` = building ko height deta hai), thoda jhuka hua
-- **Dropdown:** search box par click karte hi map data ki saari jagahein (`/api/places`) aa jati hain; type karne par wohi filter hoti hain, aur 3+ harf par Photon ki jagahein neeche alag aati hain. Jo na mile, us ke liye likha aata hai ke map par tap kar ke chunein.
 - **Search:** pehle apne ilaqe ki naam wali jagahein (OSM data: N Block, CIIT Admin Block, sarkein… aur `data/landmarks.csv`), phir Photon. "COMSATS" aur "CIIT" ek hi samjhe jate hain.
 - **Apni jagah add karna (jaise COMSATS Gate 3):** `data/landmarks.csv` mein nayi line likhein: `COMSATS Gate 3,31.40112,74.21250` (lat,lng Google Maps mein jagah par right-click / lamba daba kar milte hain). Server dobara chalayein.
 - **Map par tap = jagah ka naam:** `/api/place` pehle 60 m ke andar apni naam wali jagah, phir Photon; na mile to apne OSM data se sab se qareeb naam wali sarak ("Ali Akbar Road ke paas").
 - **Asal jaisa look** (sirf dikhawa, hisaab par koi asar nahi; `engine.py` mein `buildings_3d()` aur `trees_3d()`):
-  - Neeche **Esri ki satellite tasveer**; na khule to saada map khud wapis aa jata hai.
+  - Gehra sabz (teal) glow map: chamakti sarkein. Door se har ghar par nanhi roshni, qareeb aane par asal 3D buildings.
   - **Building** ko manzilon mein baanta (aik manzil ≈ 3.2 m): deewar, khirkiyon ki gehri patti, deewar … aur upar chhat. Height wohi asal Google wali.
   - **Darakht**: bhoora tana (bare jhund mein har ~6 m par aik) + 3 tah ka taaj (neeche patla, beech mein chaura, upar patla) taake gol lage. Height wohi asal Meta wali.
   - **Roshni** sooraj ki asal simt (azimuth) se aati hai, is liye time badalne par deewarein bhi roshan/andheri hoti hain.
-- Upar card: start/destination search, 📍 meri location, ya **map par tap**
+- Left panel: start/destination search, **Use my current location**, ya **map par tap**, phir **Find my route**
 - User type ke 3 buttons + "max extra minutes" slider
 - Neeche **time slider** (6 AM–7 PM): saaye map par chalte hain, route dobara banta hai
-- Routes: fastest = grey dashed; coolest = **orange (dhoop)** aur **teal (saaya)**
-- Result card: bara "feels like" number + dono routes ka waqt, faasla, dhoop %, garmi
-- Mobile par result neeche se aata hai
+- Routes: fastest = patli dashed line; coolest = **narangi (dhoop)** aur **neela (saaya)**
+- Right panel "Your walk": bara "feels like" number (peeche us waqt ke asal mausam ka manzar), waqt, faasla, dhoop %, din bhar ka graph, nikalne ka behtar waqt, aur qadam ba qadam raasta. **Start walking** live GPS se rehnumai karta hai (localhost ya https par)
+- Mobile par dono panel side se khulte hain
 
 ---
 

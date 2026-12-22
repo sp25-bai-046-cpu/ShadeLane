@@ -233,7 +233,7 @@ def guess_weather(today):
         elevation, _ = sun_position(today.replace(hour=h, minute=0, second=0, microsecond=0))
         sun = math.sin(math.radians(elevation)) if elevation > 0 else 0
         hours.append({"temp": round(t_min + (t_max - t_min) * warm, 1), "humidity": humidity, "wind": 2,
-                      "direct": round(900 * sun), "diffuse": round(120 * sun)})
+                      "direct": round(900 * sun), "diffuse": round(120 * sun), "code": None})
     return hours
 
 
@@ -245,14 +245,15 @@ def get_weather():
         resp = requests.get("https://api.open-meteo.com/v1/forecast", timeout=10, params={
             "latitude": CENTER[0], "longitude": CENTER[1], "timezone": "Asia/Karachi", "forecast_days": 1,
             "wind_speed_unit": "ms",
-            "hourly": "temperature_2m,relative_humidity_2m,wind_speed_10m,direct_normal_irradiance,diffuse_radiation",
+            "hourly": "temperature_2m,relative_humidity_2m,wind_speed_10m,direct_normal_irradiance,diffuse_radiation,weather_code",
         })
         resp.raise_for_status()
         hourly = resp.json()["hourly"]
         data = {"live": True, "hours": [
             {"temp": hourly["temperature_2m"][i], "humidity": hourly["relative_humidity_2m"][i],
              "wind": hourly["wind_speed_10m"][i], "direct": hourly["direct_normal_irradiance"][i],
-             "diffuse": hourly["diffuse_radiation"][i]} for i in range(24)]}
+             "diffuse": hourly["diffuse_radiation"][i],
+             "code": hourly["weather_code"][i]} for i in range(24)]}
     except Exception as err:
         print("Open-Meteo nahi mila, is mahine ka andazan mausam use ho raha hai:", err)
         data = {"live": False, "hours": guess_weather(datetime.now(TZ))}
@@ -292,6 +293,112 @@ def best_path(a, b, sun, alpha, penalty):
     return nx.shortest_path(G, a, b, weight=cost)
 
 
+COMPASS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"]
+TURN_MIN = 30     # is se kam mor (degree) ko "seedha" samjho
+LOOK = 15         # mor naapne ke liye chowk se itne meter pehle aur baad dekho
+JOIN = 20         # itne meter ke andar do mor hon to aik hi mor samjho
+
+
+def bearing(a, b):
+    """North se clockwise degree (0 = north, 90 = east)."""
+    lng1, lat1 = to_ll(*a[:2])
+    lng2, lat2 = to_ll(*b[:2])
+    dx = (lng2 - lng1) * math.cos(math.radians((lat1 + lat2) / 2))
+    return math.degrees(math.atan2(dx, lat2 - lat1)) % 360
+
+
+def compass_name(deg):
+    return COMPASS[round(deg / 45) % 8]
+
+
+def turn_between(before, after):
+    """-180..180: manfi = left, musbat = right."""
+    return (after - before + 180) % 360 - 180
+
+
+def turn_text(angle):
+    side = "right" if angle > 0 else "left"
+    size = abs(angle)
+    if size > 160:
+        return "Make a U-turn", "uturn"
+    if size > 120:
+        return f"Take a sharp {side}", side
+    if size < 55:
+        return f"Bear {side}", side
+    return f"Turn {side}", side
+
+
+def directions(path, sun):
+    """Raaste ke qadam (kahan, kitne degree murna hai, kitna chalna hai) + poori line [lng, lat] live GPS ke liye."""
+    coords, marks, legs = [], [0.0], []       # marks = har chowk shuru se kitne meter par hai
+    for u, v in zip(path[:-1], path[1:]):
+        k = min(G[u][v], key=lambda kk: G[u][v][kk]["length"])
+        d = G[u][v][k]
+        pts = [p[:2] for p in d["geometry"].coords]
+        here = (G.nodes[u]["x"], G.nodes[u]["y"])
+        if math.dist(pts[-1], here) < math.dist(pts[0], here):
+            pts.reverse()                     # geometry ulti simt mein ho to seedhi karo
+        coords += pts if not coords else pts[1:]
+        name = d.get("name")
+        name = name[0] if isinstance(name, list) else name
+        size = LineString(pts).length
+        legs.append({"name": name, "length": size, "sun": sun[(u, v, k)]})
+        marks.append(marks[-1] + size)
+    if len(coords) < 2:
+        return [], []
+    line = LineString(coords)
+    total = line.length
+
+    def at(m):
+        p = line.interpolate(min(max(m, 0), total))
+        return p.x, p.y
+
+    def angle(first, last):
+        return turn_between(bearing(at(first - LOOK), at(first)), bearing(at(last), at(last + LOOK)))
+
+    # Mor wale chowk; bohat qareeb wale mor aik group mein
+    groups = []
+    for m in marks[1:-1]:
+        if abs(angle(m, m)) >= TURN_MIN:
+            if groups and m - groups[-1][1] <= JOIN:
+                groups[-1][1] = m
+            else:
+                groups.append([m, m])
+    turns = [(a, b, angle(a, b)) for a, b in groups]
+    turns = [t for t in turns if abs(t[2]) >= TURN_MIN]
+
+    starts = [0.0] + [b for _, b, _ in turns]
+    steps = []
+    for i, begin in enumerate(starts):
+        finish = starts[i + 1] if i + 1 < len(starts) else total
+        heading = bearing(at(begin), at(min(begin + LOOK, finish)))
+        curve = turn_between(heading, bearing(at(max(finish - LOOK, begin)), at(finish)))   # sarak khud kitni muri
+        inside = [(leg, min(marks[j + 1], finish) - max(marks[j], begin)) for j, leg in enumerate(legs)]
+        inside = [(leg, part) for leg, part in inside if part > 0.5]
+        names = {}
+        for leg, part in inside:
+            if leg["name"]:
+                names[leg["name"]] = names.get(leg["name"], 0) + part
+        street = max(names, key=names.get) if names else None
+        if street and names[street] < (finish - begin) / 2:
+            street = None                     # sirf thora sa hissa us sarak par hai
+        turn = turns[i - 1][2] if i else 0
+        text, kind = turn_text(turn) if i else (f"Head {compass_name(heading)}", "start")
+        lng, lat = to_ll(*at(begin))
+        steps.append({
+            "kind": kind, "text": text, "street": street, "turn": round(abs(turn)),
+            "heading": round(heading) % 360, "compass": compass_name(heading),
+            "at_m": round(begin, 1), "distance_m": round(finish - begin), "curve": round(curve),
+            "sun_percent": round(100 * sum(leg["sun"] * part for leg, part in inside) / max(finish - begin, 1)),
+            "lat": lat, "lng": lng,
+        })
+    lng, lat = to_ll(*at(total))
+    last = bearing(at(total - LOOK), at(total))
+    steps.append({"kind": "end", "text": "Arrive", "street": None, "turn": 0, "heading": round(last) % 360,
+                  "compass": compass_name(last), "at_m": round(total, 1), "distance_m": 0, "curve": 0, "sun_percent": 0, "lat": lat, "lng": lng})
+    return steps, [to_ll(*c) for c in coords]
+
+
 def describe(path, sun, utci_sun, utci_shade, near_shade):
     """Route ki stats + map ke liye rangeen tukre (dhoop = orange, saaya = teal)."""
     pieces, length, sunny_m, feels_all = [], 0.0, 0.0, []
@@ -313,6 +420,7 @@ def describe(path, sun, utci_sun, utci_shade, near_shade):
                 if line.geom_type == "LineString":
                     pieces.append({"type": "Feature", "geometry": mapping(transform(to_ll, line)),
                                    "properties": {"sunny": bool(sunny)}})
+    steps, line = directions(path, sun)
     avg = sum(f * l for f, l in feels_all) / max(length, 1)
     return {
         "minutes": round(length / WALK_SPEED / 60, 1),
@@ -321,7 +429,66 @@ def describe(path, sun, utci_sun, utci_shade, near_shade):
         "feels_avg": round(avg, 1),
         "feels_max": round(max((f for f, _ in feels_all), default=utci_shade), 1),
         "geojson": {"type": "FeatureCollection", "features": pieces},
+        "steps": steps, "line": line,
     }
+
+
+def path_edges(path):
+    return [(u, v, min(G[u][v], key=lambda kk: G[u][v][kk]["length"])) for u, v in zip(path[:-1], path[1:])]
+
+
+def hour_by_hour(paths, day):
+    """Yehi raaste din ke har aadhe ghante mein kaise mehsoos honge (6 AM se 7 PM).
+    Poore ilaqe ke saaye banana slow hai, is liye sirf raaste ke aas paas ki buildings aur darakht lete hain.
+    Hisaab wahi hai jo shadows() ka hai: har sarak ka zyada saaye wala kinara."""
+    global _SHAPES, _HEIGHTS, _TREE, _SIDES
+    if _SHAPES is None:
+        both = BUILDINGS + TREES
+        _SHAPES, _HEIGHTS = shapely.convex_hull(np.array([g for g, _ in both])), np.array([h for _, h in both], dtype=float)
+        _TREE = shapely.STRtree(_SHAPES)
+        _SIDES = {(u, v, k): (left, right) for u, v, k, left, right in EDGES}
+    edges = sorted({e for path in paths for e in path_edges(path)})
+    if not edges:
+        return []
+    sides = [side for e in edges for side in _SIDES[e]]              # left, right, left, right...
+    owner = np.repeat(np.arange(len(sides)), [len(x) for x in sides])
+    spots = shapely.points(np.vstack(sides))
+    near = np.unique(_TREE.query(spots, predicate="dwithin", distance=205)[1])   # saaya 200 m se lamba nahi hota
+    shapes, heights = _SHAPES[near], _HEIGHTS[near]
+    xy, which = shapely.get_coordinates(shapes, return_index=True)
+    turn = np.argsort(np.concatenate([which, which]), kind="stable")
+    pairs = np.concatenate([which, which])[turn]
+    size = np.array([G[u][v][k]["length"] for u, v, k in edges])
+    order = {e: i for i, e in enumerate(edges)}
+    picks = [[order[e] for e in path_edges(path)] for path in paths]
+
+    rows = []
+    for minutes in range(360, 1141, 30):
+        when = day.replace(hour=minutes // 60, minute=minutes % 60, second=0, microsecond=0)
+        elevation, azimuth = sun_position(when)
+        if elevation <= 2:
+            sun = np.zeros(len(edges))
+        else:
+            length = np.minimum(heights / math.tan(math.radians(elevation)), 200)
+            shift = -length[:, None] * [math.sin(math.radians(azimuth)), math.cos(math.radians(azimuth))]
+            # shadow_of() wali shakal: building ke kone + sarkaye hue kone, dono ko gher lo
+            corners = np.vstack([xy, xy + shift[which]])[turn]
+            shade = shapely.convex_hull(shapely.multipoints(corners, indices=pairs))
+            lit = np.ones(len(spots))
+            lit[np.unique(shapely.STRtree(shade).query(spots, predicate="within")[0])] = 0
+            share = np.bincount(owner, lit, len(sides)) / np.bincount(owner, minlength=len(sides))
+            sun = np.minimum(share[0::2], share[1::2])
+        utci_sun, utci_shade, _ = heat(when, elevation)
+        row = {"minutes": minutes}
+        for name, pick in zip(("coolest", "fastest"), picks):
+            part = float((sun[pick] * size[pick]).sum() / max(size[pick].sum(), 1))
+            row[name] = round(part * utci_sun + (1 - part) * utci_shade, 1)
+            row[name + "_sun"] = round(100 * part)
+        rows.append(row)
+    return rows
+
+
+_SHAPES = _HEIGHTS = _TREE = _SIDES = None      # hour_by_hour() pehli dafa bharta hai
 
 
 def find_routes(start, end, when, user_type, max_extra_min):
@@ -331,23 +498,27 @@ def find_routes(start, end, when, user_type, max_extra_min):
     penalty = max(0.0, utci_sun - utci_shade) / 10   # har 10°C extra garmi = 1 penalty
     a, b = nearest_node(*start), nearest_node(*end)
 
-    fastest = describe(best_path(a, b, sun, 0, penalty), sun, utci_sun, utci_shade, near_shade)
+    fast_path = cool_path = best_path(a, b, sun, 0, penalty)
+    fastest = describe(fast_path, sun, utci_sun, utci_shade, near_shade)
 
     alpha = ALPHA.get(user_type, 1)
     coolest = None
     while alpha >= 0.05:
-        coolest = describe(best_path(a, b, sun, alpha, penalty), sun, utci_sun, utci_shade, near_shade)
+        cool_path = best_path(a, b, sun, alpha, penalty)
+        coolest = describe(cool_path, sun, utci_sun, utci_shade, near_shade)
         if coolest["minutes"] - fastest["minutes"] <= max_extra_min:
             break                       # shart poori ho gayi
         alpha /= 2                      # zyada lamba hai -> garmi ki ahmiyat kam karke dobara
     else:
-        coolest = fastest
+        coolest, cool_path = fastest, fast_path
 
     same = coolest["distance_m"] == fastest["distance_m"] and coolest["sun_percent"] == fastest["sun_percent"]
     return {
         "fastest": fastest, "coolest": coolest, "same": same,
+        "hours": hour_by_hour([cool_path, fast_path], when),
         "utci_sun": round(utci_sun, 1), "utci_shade": round(utci_shade, 1),
-        "weather": {"temp": w["temp"], "humidity": w["humidity"], "wind": w["wind"], "live": get_weather()["live"]},
+        "weather": {"temp": w["temp"], "humidity": w["humidity"], "wind": w["wind"], "code": w["code"],
+                    "live": get_weather()["live"]},
     }
 
 
@@ -413,7 +584,7 @@ def search(q):
     local = local_search(q)
     try:
         resp = requests.get("https://photon.komoot.io/api/", timeout=10,
-                            headers={"User-Agent": "ThandiRaah/1.0 (university project)"},
+                            headers={"User-Agent": "ShadeLane/1.0 (university project)"},
                             params={"q": q, "limit": 6, "lat": CENTER[0], "lon": CENTER[1],
                                     "bbox": ",".join(map(str, BBOX))})
         resp.raise_for_status()
@@ -439,7 +610,7 @@ def place_name(lat, lng):
         return min(near)[1]
     try:
         resp = requests.get("https://photon.komoot.io/reverse", timeout=10,
-                            headers={"User-Agent": "ThandiRaah/1.0 (university project)"},
+                            headers={"User-Agent": "ShadeLane/1.0 (university project)"},
                             params={"lat": lat, "lon": lng, "limit": 1})
         resp.raise_for_status()
         p = resp.json()["features"][0]["properties"]
