@@ -228,12 +228,52 @@ async function findPlace(inputId, which) {
   map.flyTo({ center: [hit.lng, hit.lat] });
   return true;
 }
-function searchBox(inputId, which) {
-  $(inputId).addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); findPlace(inputId, which); } });
-  $(inputId).addEventListener("focus", () => $(inputId).select());
+// Dropdown: box par click karte hi map data ki saari jagahein; type karne par wohi filter ho jati hain,
+// aur 3+ harf par internet search (Photon) se mazeed jagahein neeche aa jati hain (sirf LDA hadd ke andar)
+function showList(listId, which, local, online, q) {
+  const list = $(listId);
+  list.innerHTML = "";
+  const head = (text) => { const d = document.createElement("div"); d.className = "head"; d.textContent = text; list.appendChild(d); };
+  const item = (it) => {
+    const d = document.createElement("div");
+    d.textContent = it.label;
+    d.onmousedown = (e) => e.preventDefault();          // click se pehle box ka focus na jaye
+    d.onclick = () => { setPoint(which, { ...it }); list.style.display = "none"; map.flyTo({ center: [it.lng, it.lat] }); };
+    list.appendChild(d);
+  };
+  if (local.length) head(q ? `On the map: ${local.length} ${local.length === 1 ? "place" : "places"}` : `All places on the map (${local.length})`);
+  local.forEach(item);
+  if (online.length) { head("More from search"); online.forEach(item); }
+  if (!local.length && !online.length) head(`"${q}" is not in our map data. Tap the place on the map instead.`);
+  list.style.display = "block";
 }
-searchBox("from", "start");
-searchBox("to", "end");
+function searchBox(inputId, listId, which) {
+  let timer;
+  const hide = () => { $(listId).style.display = "none"; };
+  const update = (showAll) => {
+    clearTimeout(timer);
+    const q = showAll ? "" : $(inputId).value.trim();
+    const local = q ? allPlaces.filter((p) => matches(p.label, q)) : allPlaces;
+    showList(listId, which, local, [], q);
+    if (q.length < 3) return;
+    timer = setTimeout(async () => {
+      let found = [];
+      try { const res = await fetch("/api/search?q=" + encodeURIComponent(q)); found = res.ok ? await res.json() : []; } catch (e) { /* internet nahi */ }
+      const names = new Set(local.map((p) => p.label));
+      if ($(inputId).value.trim() === q && document.activeElement === $(inputId))
+        showList(listId, which, local, found.filter((p) => !names.has(p.label)), q);
+    }, 350);
+  };
+  $(inputId).addEventListener("input", () => update(false));
+  $(inputId).addEventListener("focus", () => { $(inputId).select(); update(true); });   // click par saari jagahein
+  $(inputId).addEventListener("blur", () => setTimeout(hide, 150));
+  $(inputId).addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); hide(); findPlace(inputId, which); }
+    if (e.key === "Escape") hide();
+  });
+}
+searchBox("from", "from-list", "start");
+searchBox("to", "to-list", "end");
 
 $("locate").onclick = () => {
   navigator.geolocation.getCurrentPosition(

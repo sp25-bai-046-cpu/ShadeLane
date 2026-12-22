@@ -691,8 +691,11 @@ def load_places():
     except FileNotFoundError:
         pass
     named = ox.features_from_xml(f"{DATA}/area.osm", tags={"name": True})
-    for name, geom in zip(named["name"], named.geometry):
+    english = named["name:en"] if "name:en" in named else [None] * len(named)
+    for name, en, geom in zip(named["name"], english, named.geometry):
         point = geom.representative_point()
+        if isinstance(name, str) and isinstance(en, str) and re.search(r"[\u0600-\u06ff]", name):
+            name = f"{en} ({name})"      # sirf Urdu naam ho to OSM ka English naam bhi: "Jinnah Avenue (خیابان جناح)"
         if isinstance(name, str) and AREA.contains(Point(to_m(point.x, point.y))):   # sirf hadd ke andar
             places.append((name, point.y, point.x))
     return places
