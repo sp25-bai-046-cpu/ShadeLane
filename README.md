@@ -162,6 +162,6 @@ Satellite wale darakht pehle se `data/trees.geojson` mein hain. Agar koi naya da
 - Darakht Feb 2020 ki satellite tasveer se hain (Meta v2 model 2026 ka, lekin tasveer 2020 ki): us ke baad lage ya kate darakht farq ho sakte hain. Kabhi kabhi map chhat ya deewar ko bhi darakht samajh leta hai (buildings wale pixels hata diye hain).
 - Saaya sirf buildings aur darakhton ka; deewaron, shades waghera ka nahi.
 - Aaram ka range 18–26°C hamara faisla hai (UTCI ka sarkari "no thermal stress" 9–26°C hai, lekin Lahore mein 9–18°C thanda mehsoos hota hai). `engine.py` mein `COMFORT` badal kar check kar sakte hain.
-- Mausam hamesha **aaj** ka hota hai (Open-Meteo live). Kisi aur din ka nahi, is liye June wala raasta June mein chalane par hi milega.
+- **Demo ke liye din (date picker):** neeche time patti mein "Leaving at" ke neeche tareekh. Aaj = Open-Meteo ka **live** mausam. Koi aur din (jaise 15 June) = us mahine ka Lahore ka **average** mausam (`average_weather()`), aur sooraj, saaye aur raasta us din ke. Screen par likha aata hai "average Lahore weather for this month, not live". Test: 15 June 2:30 PM par 40°C, khud **cool mode**, 8% kam dhoop.
 - Sardiyon mein dopahar ke waqt saaye chhote hote hain, is liye aksar fastest hi coolest hota hai. Darakhton ki wajah se dopahar mein bhi farq aata hai, aur shaam (3–5 PM) ko sab se zyada.
 - Open-Meteo na mile to is mahine ka aam (average) mausam use hota hai, aaj ka asal nahi (screen par "live nahi" likha aata hai).

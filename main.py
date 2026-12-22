@@ -53,7 +53,8 @@ def weather(time: str = None):
     when = parse_time(time)
     elevation, azimuth = engine.sun_position(when)
     utci_sun, utci_shade, w = engine.heat(when, elevation)
-    return {**w, "live": engine.get_weather()["live"], "utci_sun": round(utci_sun, 1),
+    day = engine.get_weather(when.date())
+    return {**w, "live": day["live"], "average": day.get("average", False), "utci_sun": round(utci_sun, 1),
             "utci_shade": round(utci_shade, 1), "sun_elevation": round(elevation, 1),
             "sun_azimuth": round(azimuth, 1)}
 

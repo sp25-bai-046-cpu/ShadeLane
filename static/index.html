@@ -154,6 +154,9 @@
                background: linear-gradient(180deg, rgba(255,250,234,.88), rgba(255,250,234,.97)); backdrop-filter: blur(10px); border-top: 1px solid var(--line); }
     .tb-left { padding: 18px 0 0 22px; }
     .tb-label { font-size: 11px; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase; color: var(--muted); }
+    .tb-date { display: block; margin-top: 4px; padding: 2px 6px; font: inherit; font-size: 12px; font-weight: 600; color: inherit;
+               background: transparent; border: 1px solid rgba(255,255,255,.25); border-radius: 8px; color-scheme: dark; cursor: pointer; }
+    .tb-date.other { border-color: var(--honey); color: var(--honey); }
     .timebar b#time-val { display: block; font-size: 34px; font-weight: 800; letter-spacing: -1px; color: var(--honey); margin-top: 4px; line-height: 1.1; white-space: nowrap; }
     .tb-chart { position: relative; margin: 14px 8px 0; }
     .tb-chart svg { position: absolute; left: 0; right: 0; top: 0; width: 100%; height: 62px; overflow: visible; }
@@ -893,7 +896,8 @@
 
     <!-- ===== Neeche poori chaudai ki time patti ===== -->
     <div class="timebar">
-      <div class="tb-left"><div class="tb-label">Leaving at</div><b id="time-val">--:--</b></div>
+      <div class="tb-left"><div class="tb-label">Leaving at</div><b id="time-val">--:--</b>
+        <input id="day" class="tb-date" type="date" aria-label="Day (pick a summer day for a demo)" title="Today = live weather. Any other day = that month's average Lahore weather." /></div>
       <div class="tb-chart">
         <svg viewBox="0 0 1000 60" preserveAspectRatio="none">
           <defs><linearGradient id="sunfill" x1="0" y1="0" x2="0" y2="1">
@@ -911,6 +915,6 @@
   </div>
 
   <script src="/static/lib/maplibre-gl.js"></script>
-  <script src="/static/app.js?v=71"></script>
+  <script src="/static/app.js?v=72"></script>
 </body>
 </html>

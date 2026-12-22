@@ -273,18 +273,30 @@ function setNowOnSlider() {
   const minutes = Math.round((now.getHours() * 60 + now.getMinutes()) / 30) * 30;
   $("time").value = Math.min(1140, Math.max(360, minutes));
 }
+// ---------- Din: aaj = live mausam; koi aur din (jaise June demo) = us mahine ka average mausam ----------
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const todayYmd = () => ymd(new Date());
+function selectedDate() {
+  const v = $("day").value;
+  if (!v) return new Date();
+  const [y, mo, d] = v.split("-").map(Number);
+  return new Date(y, mo - 1, d);
+}
+const isToday = () => !$("day").value || $("day").value === todayYmd();
+const dayLabel = () => selectedDate().toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+
 function timeString() {
   const m = +$("time").value;
   const hh = String(Math.floor(m / 60)).padStart(2, "0"), mm = String(m % 60).padStart(2, "0");
-  const d = new Date(), date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const h12 = ((+hh + 11) % 12) + 1;
-  return { iso: `${date}T${hh}:${mm}`, label: `${h12}:${mm} ${+hh < 12 ? "AM" : "PM"}` };
+  const label = `${h12}:${mm} ${+hh < 12 ? "AM" : "PM"}`;
+  return { iso: `${ymd(selectedDate())}T${hh}:${mm}`, label: isToday() ? label : `${label}, ${dayLabel()}` };
 }
 // ---------- Time strip: sooraj ka curve (sirf dikhane ke liye, hisaab backend karta hai) ----------
 const LAT = 31.4, LNG = 74.21;   // LDA Avenue
 const rad = Math.PI / 180;
 // Sooraj ki unchai aur simt, kisi din ke kisi minute par (Pakistan time, UTC+5)
-function sunAt(minutes, date = new Date()) {
+function sunAt(minutes, date = selectedDate()) {
   const n = Math.floor((Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) - Date.UTC(date.getFullYear(), 0, 0)) / 864e5);
   const decl = 23.44 * Math.sin(rad * (360 / 365) * (284 + n));
   const B = rad * (360 / 365) * (n - 81);
@@ -320,6 +332,22 @@ function moveMarker() {
     : `sun <b>below</b><br>direction <b>${Math.round(sun.az)}°</b><br>sunset <b>${fmt(sun.sunset)}</b>`;
 }
 drawSunCurve();
+
+// Din badla: sooraj ka curve, saaye, mausam aur raasta sab us din ke
+(() => {
+  const today = new Date(), shift = (n) => ymd(new Date(today.getFullYear(), today.getMonth(), today.getDate() + n));
+  $("day").value = todayYmd();
+  $("day").min = shift(-365);
+  $("day").max = shift(365);
+})();
+$("day").onchange = () => {
+  if (!$("day").value) $("day").value = todayYmd();
+  $("day").classList.toggle("other", !isToday());
+  drawSunCurve();
+  $("time-val").textContent = timeString().label;
+  moveMarker();
+  updateTime();
+};
 
 let timeTimer;
 $("time").oninput = () => {
@@ -523,11 +551,14 @@ async function showTrip(data) {
   $("walk").hidden = !r.steps.length;
   if (walk.on) { walk.along = null; walk.arrived = false; if (walk.pos) onPosition(walk.pos); }
 
-  // "Current" = abhi ka asal temperature, slider wala nahi
+  // Aaj: abhi ka asal temperature (slider wala nahi). Koi aur din: us waqt ka average temperature
   $("trip-now").textContent = "";
-  try { nowWeather = await (await fetch("/api/weather")).json(); } catch (e) { nowWeather = null; }
+  const other = !isToday();
+  try { nowWeather = await (await fetch("/api/weather" + (other ? "?time=" + timeString().iso : ""))).json(); } catch (e) { nowWeather = null; }
   if (state.result === data && nowWeather)
-    $("trip-now").textContent = `Current temperature: ${Math.round(nowWeather.temp)}°C${nowWeather.live ? "" : " (estimated)"}`;
+    $("trip-now").textContent = other
+      ? `Temperature on ${dayLabel()}: ${Math.round(nowWeather.temp)}°C (average Lahore weather for this month, not live)`
+      : `Current temperature: ${Math.round(nowWeather.temp)}°C${nowWeather.live ? "" : " (estimated)"}`;
 }
 
 // ---------- Graphs: yehi raasta din bhar kaisa rahega, aur kab nikalna behtar hai ----------

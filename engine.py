@@ -270,8 +270,18 @@ def guess_weather(today):
     return hours
 
 
-def get_weather():
-    """Open-Meteo se aaj ka ghante-war mausam. 10 minute tak cache."""
+@lru_cache(maxsize=32)
+def average_weather(day_iso):
+    """Aaj ke ilawa kisi aur din (demo, jaise June): us mahine ka Lahore ka aam (average) mausam. Live nahi."""
+    day = datetime.fromisoformat(day_iso).replace(tzinfo=TZ)
+    return {"live": False, "average": True, "hours": guess_weather(day)}
+
+
+def get_weather(day=None):
+    """Open-Meteo se aaj ka ghante-war mausam. 10 minute tak cache.
+    day = koi aur din ho to us mahine ka average mausam (average_weather)."""
+    if day is not None and day != datetime.now(TZ).date():
+        return average_weather(day.isoformat())
     if _weather_cache["data"] and time.time() - _weather_cache["time"] < 600:
         return _weather_cache["data"]
     try:
@@ -296,7 +306,7 @@ def get_weather():
 
 def heat(when, elevation):
     """Dhoop mein aur saaye mein UTCI ('feels like' °C), pythermalcomfort se."""
-    w = get_weather()["hours"][when.hour]
+    w = get_weather(when.date())["hours"][when.hour]
     wind = max(0.5, w["wind"])
     # Saaye mein: radiant temperature ~ hawa ka temperature
     shade = utci(tdb=w["temp"], tr=w["temp"], v=wind, rh=w["humidity"], limit_inputs=False).utci
@@ -656,7 +666,7 @@ def find_routes(start, end, when, user_type, max_extra_min, pace="normal"):
         "hours": hour_by_hour([cool_path, fast_path], when),
         "utci_sun": round(utci_sun, 1), "utci_shade": round(utci_shade, 1),
         "weather": {"temp": w["temp"], "humidity": w["humidity"], "wind": w["wind"], "code": w["code"],
-                    "live": get_weather()["live"]},
+                    "live": get_weather(when.date())["live"], "average": get_weather(when.date()).get("average", False)},
     }
 
 
