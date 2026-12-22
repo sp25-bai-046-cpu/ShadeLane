@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 460" width="960" height="460" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
+<rect width="960" height="460" rx="14" fill="#ffffff"/>
+<text x="32" y="40" font-size="20" font-weight="700" fill="#191919">Sun or shade? The answer flips with the season</text>
+<text x="32" y="64" font-size="13.5" fill="#666666">"Feels like" temperature (UTCI) in the sun vs in the shade, LDA Avenue, Lahore, from ShadeLane's own engine</text>
+<rect x="64" y="255.1" width="380" height="37.8" fill="#e8f5ee"/>
+<text x="70" y="268.1" font-size="11" fill="#2f7a4f">comfortable 18–26°</text>
+<line x1="64" x2="444" y1="378.0" y2="378.0" stroke="#e6e6e6" stroke-width="1"/>
+<text x="56" y="382.0" font-size="11" fill="#666666" text-anchor="end">0°</text>
+<line x1="64" x2="444" y1="330.7" y2="330.7" stroke="#e6e6e6" stroke-width="1"/>
+<text x="56" y="334.7" font-size="11" fill="#666666" text-anchor="end">10°</text>
+<line x1="64" x2="444" y1="283.5" y2="283.5" stroke="#e6e6e6" stroke-width="1"/>
+<text x="56" y="287.5" font-size="11" fill="#666666" text-anchor="end">20°</text>
+<line x1="64" x2="444" y1="236.2" y2="236.2" stroke="#e6e6e6" stroke-width="1"/>
+<text x="56" y="240.2" font-size="11" fill="#666666" text-anchor="end">30°</text>
+<line x1="64" x2="444" y1="188.9" y2="188.9" stroke="#e6e6e6" stroke-width="1"/>
+<text x="56" y="192.9" font-size="11" fill="#666666" text-anchor="end">40°</text>
+<line x1="64" x2="444" y1="141.6" y2="141.6" stroke="#e6e6e6" stroke-width="1"/>
+<text x="56" y="145.6" font-size="11" fill="#666666" text-anchor="end">50°</text>
+<text x="64.0" y="398" font-size="11" fill="#666666" text-anchor="middle">6 AM</text>
+<text x="151.7" y="398" font-size="11" fill="#666666" text-anchor="middle">9 AM</text>
+<text x="239.4" y="398" font-size="11" fill="#666666" text-anchor="middle">12 PM</text>
+<text x="327.1" y="398" font-size="11" fill="#666666" text-anchor="middle">3 PM</text>
+<text x="414.8" y="398" font-size="11" fill="#666666" text-anchor="middle">6 PM</text>
+<text x="64" y="106" font-size="15" font-weight="700" fill="#191919">June: walk in the shade</text>
+<polyline points="64.0,243.7 93.2,232.4 122.5,217.3 151.7,199.3 180.9,181.3 210.2,165.7 239.4,152.0 268.6,143.1 297.8,140.2 327.1,144.9 356.3,156.3 385.5,171.9 414.8,190.8 444.0,210.2" fill="none" stroke="#f47230" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="64.0,251.3 93.2,248.9 122.5,243.3 151.7,233.8 180.9,222.0 210.2,210.2 239.4,197.9 268.6,187.5 297.8,180.9 327.1,178.0 356.3,180.9 385.5,187.5 414.8,197.9 444.0,210.2" fill="none" stroke="#257de0" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="297.8" x2="297.8" y1="140.2" y2="180.9" stroke="#191919" stroke-width="1.5" stroke-dasharray="3 3"/>
+<circle cx="297.8" cy="140.2" r="4.5" fill="#f47230" stroke="#fff" stroke-width="2"/>
+<circle cx="297.8" cy="180.9" r="4.5" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<text x="287.8" y="164.5" font-size="12.5" font-weight="600" fill="#191919" text-anchor="end" stroke="#fff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Shade feels 9° cooler</text>
+<rect x="540" y="255.1" width="380" height="37.8" fill="#e8f5ee"/>
+<text x="546" y="268.1" font-size="11" fill="#2f7a4f">comfortable 18–26°</text>
+<line x1="540" x2="920" y1="378.0" y2="378.0" stroke="#e6e6e6" stroke-width="1"/>
+<text x="532" y="382.0" font-size="11" fill="#666666" text-anchor="end">0°</text>
+<line x1="540" x2="920" y1="330.7" y2="330.7" stroke="#e6e6e6" stroke-width="1"/>
+<text x="532" y="334.7" font-size="11" fill="#666666" text-anchor="end">10°</text>
+<line x1="540" x2="920" y1="283.5" y2="283.5" stroke="#e6e6e6" stroke-width="1"/>
+<text x="532" y="287.5" font-size="11" fill="#666666" text-anchor="end">20°</text>
+<line x1="540" x2="920" y1="236.2" y2="236.2" stroke="#e6e6e6" stroke-width="1"/>
+<text x="532" y="240.2" font-size="11" fill="#666666" text-anchor="end">30°</text>
+<line x1="540" x2="920" y1="188.9" y2="188.9" stroke="#e6e6e6" stroke-width="1"/>
+<text x="532" y="192.9" font-size="11" fill="#666666" text-anchor="end">40°</text>
+<line x1="540" x2="920" y1="141.6" y2="141.6" stroke="#e6e6e6" stroke-width="1"/>
+<text x="532" y="145.6" font-size="11" fill="#666666" text-anchor="end">50°</text>
+<text x="540.0" y="398" font-size="11" fill="#666666" text-anchor="middle">6 AM</text>
+<text x="627.7" y="398" font-size="11" fill="#666666" text-anchor="middle">9 AM</text>
+<text x="715.4" y="398" font-size="11" fill="#666666" text-anchor="middle">12 PM</text>
+<text x="803.1" y="398" font-size="11" fill="#666666" text-anchor="middle">3 PM</text>
+<text x="890.8" y="398" font-size="11" fill="#666666" text-anchor="middle">6 PM</text>
+<text x="540" y="106" font-size="15" font-weight="700" fill="#191919">December: walk in the sun</text>
+<polyline points="540.0,357.2 569.2,355.3 598.5,339.7 627.7,319.9 656.9,300.0 686.2,283.0 715.4,270.2 744.6,262.7 773.8,261.2 803.1,266.4 832.3,277.3 861.5,291.5 890.8,301.9 920.0,314.2" fill="none" stroke="#f47230" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="540.0,357.2 569.2,355.3 598.5,348.7 627.7,338.8 656.9,326.9 686.2,314.2 715.4,301.9 744.6,291.5 773.8,285.3 803.1,283.0 832.3,285.3 861.5,291.5 890.8,301.9 920.0,314.2" fill="none" stroke="#257de0" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+<line x1="686.2" x2="686.2" y1="283.0" y2="314.2" stroke="#191919" stroke-width="1.5" stroke-dasharray="3 3"/>
+<circle cx="686.2" cy="283.0" r="4.5" fill="#f47230" stroke="#fff" stroke-width="2"/>
+<circle cx="686.2" cy="314.2" r="4.5" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<text x="676.2" y="302.6" font-size="12.5" font-weight="600" fill="#191919" text-anchor="end" stroke="#fff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Sun feels 7° warmer</text>
+<line x1="64" x2="86" y1="434" y2="434" stroke="#f47230" stroke-width="3" stroke-linecap="round"/><text x="94" y="438" font-size="12.5" fill="#191919">In the sun</text>
+<line x1="184" x2="206" y1="434" y2="434" stroke="#257de0" stroke-width="3" stroke-linecap="round"/><text x="214" y="438" font-size="12.5" fill="#191919">In the shade</text>
+<text x="928" y="438" font-size="11.5" fill="#666666" text-anchor="end">ShadeLane picks the shady route when the sun hurts, the sunny one when the shade is too cold.</text>
+</svg>
