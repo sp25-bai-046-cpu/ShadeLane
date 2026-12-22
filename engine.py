@@ -40,6 +40,8 @@ SIDEWALK = 4             # paidal sarak ke kinare chalta hai: beech se 4 m left/
 TREE_HEIGHT = 6          # haath se draw kiye darakht ki height (m), agar file mein na ho
 TREE_RADIUS = 3          # haath se draw kiye darakht ke taaj (crown) ka radius (m)
 ALPHA = {"normal": 1, "sensitive": 2, "high_risk": 3}  # user type -> garmi se kitna bachna hai
+WATER_REACH = 50         # pani ka point sarak se itne meter ke andar ho to woh sarak "pani wali" hai
+WATER_BONUS = 0.4        # pani wali sarak par dhoop ki garmi ka bojh 40% kam gino (ruk kar pani pee sakte hain)
 
 to_m = Transformer.from_crs("EPSG:4326", "EPSG:32643", always_xy=True).transform    # lng/lat -> meter
 to_ll = Transformer.from_crs("EPSG:32643", "EPSG:4326", always_xy=True).transform   # meter -> lng/lat
@@ -52,11 +54,13 @@ TREES = []          # darakht: (taaj ki shape meters mein, height)
 BUILDINGS_GEOJSON = None
 AREA = None         # LDA Avenue + COMSATS ki asal hadd (meters mein), data/area.geojson se
 PLACES = []         # apne ilaqe ki naam wali jagahein: (naam, lat, lng) -> search ke liye
+WATER = []          # pani ke points (data/water_points.csv): masjid, tanki, RO plant, dukaan, tube well
+NEAR_WATER = {}     # har sarak (u, v, k) -> us ke 50 m ke andar wale pani ke points (WATER ke index)
 
 
 def load():
     """Server shuru hote hi data/ folder se sab kuch memory mein le aana."""
-    global G, EDGES, BUILDINGS, TREES, BUILDINGS_GEOJSON, PLACES, AREA
+    global G, EDGES, BUILDINGS, TREES, BUILDINGS_GEOJSON, PLACES, AREA, WATER, NEAR_WATER
     AREA = area_shape()
     G = ox.project_graph(ox.load_graphml(f"{DATA}/streets.graphml"), to_crs="EPSG:32643")
 
@@ -85,7 +89,32 @@ def load():
                 TREES += [(geom.interpolate(d).buffer(TREE_RADIUS), height)
                           for d in np.arange(0, geom.length + 1, 8)]
     PLACES = load_places()
-    print(f"Loaded: {G.number_of_edges()} street segments, {len(BUILDINGS)} buildings, {len(TREES)} trees, {len(PLACES)} places")
+    WATER, NEAR_WATER = load_water()
+    print(f"Loaded: {G.number_of_edges()} street segments, {len(BUILDINGS)} buildings, {len(TREES)} trees, "
+          f"{len(PLACES)} places, {len(WATER)} water points ({len(NEAR_WATER)} streets near water)")
+
+
+def load_water():
+    """data/water_points.csv parho, aur har sarak ke 50 m ke andar wale pani ke points yaad rakho."""
+    water = []
+    with open(f"{DATA}/water_points.csv") as f:
+        for row in csv.DictReader(line for line in f if not line.startswith("#")):
+            lat, lng = float(row["lat"]), float(row["lng"])
+            water.append({"name": row["name"], "type": row["type"], "lat": lat, "lng": lng,
+                          "point": Point(to_m(lng, lat))})
+    near = {}
+    for u, v, k, d in G.edges(keys=True, data=True):
+        ids = [i for i, w in enumerate(water) if d["geometry"].distance(w["point"]) <= WATER_REACH]
+        if ids:
+            near[(u, v, k)] = ids
+    return water, near
+
+
+def water_geojson():
+    """Map par pani ke points dikhane ke liye."""
+    return {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "geometry": {"type": "Point", "coordinates": [w["lng"], w["lat"]]},
+         "properties": {"name": w["name"], "type": w["type"]}} for w in WATER]}
 
 
 def sample(line, side):
@@ -286,9 +315,11 @@ def nearest_node(lat, lng):
 
 
 def best_path(a, b, sun, alpha, penalty):
-    """Dijkstra. Cost = chalne ka waqt x (1 + alpha x garmi ka penalty)."""
+    """Dijkstra. Cost = chalne ka waqt x (1 + alpha x garmi ka penalty).
+    Pani ke point ke 50 m andar wali sarak par garmi ka penalty WATER_BONUS jitna kam (wahan ruk kar pani pee sakte hain)."""
     def cost(u, v, edges):
-        return min(d["length"] / WALK_SPEED * (1 + alpha * penalty * sun[(u, v, k)])
+        return min(d["length"] / WALK_SPEED
+                   * (1 + alpha * penalty * sun[(u, v, k)] * ((1 - WATER_BONUS) if (u, v, k) in NEAR_WATER else 1))
                    for k, d in edges.items())
     return nx.shortest_path(G, a, b, weight=cost)
 
@@ -422,6 +453,11 @@ def describe(path, sun, utci_sun, utci_shade, near_shade):
                                    "properties": {"sunny": bool(sunny)}})
     steps, line = directions(path, sun)
     avg = sum(f * l for f, l in feels_all) / max(length, 1)
+    # Raaste mein (50 m ke andar) pani ke points, raaste ki tarteeb se
+    seen = []
+    for e in path_edges(path):
+        seen += [i for i in NEAR_WATER.get(e, []) if i not in seen]
+    water = [{k: WATER[i][k] for k in ("name", "type", "lat", "lng")} for i in seen]
     return {
         "minutes": round(length / WALK_SPEED / 60, 1),
         "distance_m": round(length),
@@ -429,7 +465,7 @@ def describe(path, sun, utci_sun, utci_shade, near_shade):
         "feels_avg": round(avg, 1),
         "feels_max": round(max((f for f, _ in feels_all), default=utci_shade), 1),
         "geojson": {"type": "FeatureCollection", "features": pieces},
-        "steps": steps, "line": line,
+        "steps": steps, "line": line, "water": water,
     }
 
 

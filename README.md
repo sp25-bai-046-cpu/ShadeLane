@@ -47,7 +47,7 @@ Phir browser mein kholein: **http://localhost:8000**
 | `static/app.js` | Website ka kaam: map banana, API call karna, routes dikhana |
 | `static/logo.svg` | ShadeLane ka logo |
 | `static/lib/` | MapLibre (map library) ki copy, internet CDN ki zaroorat nahi |
-| `data/` | Tayyar data: `area.osm`, `streets.graphml`, `buildings.geojson`, `trees.geojson` |
+| `data/` | Tayyar data: `area.osm`, `streets.graphml`, `buildings.geojson`, `trees.geojson`, `water_points.csv` |
 
 ---
 
@@ -88,6 +88,16 @@ Phir browser mein kholein: **http://localhost:8000**
 - **Shart:** agar coolest, fastest se X minute se zyada lamba ho → α ko aadha karke dobara, jab tak shart poori na ho
 - Dono aik jaise hon → "Yahan fast wala raasta hi sab se thanda hai"
 
+### Step 4b: Pani ke points (`data/water_points.csv`, `engine.py` → `load_water`)
+- **14 asal jagahein** jahan raaste mein pani mil sakta hai: 9 masjidein (wuzu khana, nalke), COMSATS ki pani ki tanki, tube well, 2 RO/mineral water plant, 2 dukaanein.
+- **Har aik pakki ki:** Google Maps ke link/Plus Code, OpenStreetMap ya Overture Maps (Meta) se lat/lng li, phir check kiya ke LDA + COMSATS ki hadd (+30 m) ke andar hai aur wahan asal sarak/building hai.
+- **Hisaab:** jo sarak kisi pani ke point se **50 m** ke andar hai, us par dhoop ka penalty **40% kam** gina jata hai (wahan ruk kar pani pee sakte hain, is liye dhoop ka asar kam bura hai):
+  **cost = waqt × (1 + α × penalty × sun% × 0.6)** pani wali sarak par.
+- Raat ko ya saaye mein penalty pehle hi 0 hai, to pani ka farq bhi nahi padta (pani sirf garmi mein madad karta hai).
+- **Test (200 random raaste, June 2:30 PM):** pani ke hisaab ke baghair 95 cool routes pani ke paas se guzre; hisaab ke saath **114**. Waqt mein farq sirf ~1 second.
+- Map par neela qatra 💧 (zoom karne par naam), aur result mein "N water stops on this route: …".
+- Nayi jagah add karni ho to `data/water_points.csv` mein aik line likhein (naam, qisam, lat, lng, source) aur server dobara chalayein.
+
 ### Step 5: API (`main.py`, FastAPI)
 | Endpoint | Kaam |
 |---|---|
@@ -95,7 +105,8 @@ Phir browser mein kholein: **http://localhost:8000**
 | `GET /api/weather?time=` | Us waqt ka mausam + dhoop/saaye ka UTCI |
 | `GET /api/buildings` | 3D ke liye buildings + height (GeoJSON) |
 | `GET /api/shadows?time=` | Us waqt ke saaye (GeoJSON) |
-| `POST /api/route` | start, end, time, user_type, max_extra_min → 2 routes + stats |
+| `GET /api/water` | Pani ke points (GeoJSON) |
+| `POST /api/route` | start, end, time, user_type, max_extra_min → 2 routes + stats + raaste ke pani ke points |
 
 `http://localhost:8000/docs` par FastAPI khud saari APIs ka page bana deta hai (viva mein dikhane ke liye acha hai).
 

@@ -1,0 +1,17 @@
+# Pani ke points (LDA Avenue + COMSATS). Cool route inke paas wali sarkon ko behtar ginta hai.
+# Har line: naam, qisam (tank/masjid/plant/dukaan/tubewell), lat, lng, kahan se pakka kiya
+name,type,lat,lng,source
+COMSATS Water Tank,tank,31.40266,74.21314,Google Plus Code C637+376
+CIIT Mosque (COMSATS campus masjid),masjid,31.401673,74.212272,OpenStreetMap
+Jamia Masjid Al Falah (Block F),masjid,31.41229,74.20352,Google Plus Code C663+WC6
+Quba Islamic Center (Plot 209-H),masjid,31.414677,74.19953,Overture Maps (Meta) + aap ki list
+C1 Park and Mosque (Block C),masjid,31.42526,74.21605,Google Plus Code C6G8+4C3
+LDA Phase 1 Mosque (Fatehabad side),masjid,31.40174,74.19898,Google Plus Code C52X+MHX
+Masjid (naam nahi likha),masjid,31.402824,74.19686,OpenStreetMap
+Aslam Supermarket,dukaan,31.42154,74.229341,Overture Maps (Meta)
+BLUE ELVARA (RO plant; Fatehabad Block A),plant,31.4240931,74.2205245,Google Maps link (aap ne bheja)
+Barka Drinking Water (19-H Khayaban-e-Jinnah),dukaan,31.4093554,74.2072293,Google Maps link (aap ne bheja)
+Sprinta Mineral Water (Plot 10 Block J),plant,31.4132663,74.2131138,Google Maps link (aap ne bheja)
+Jamia Masjid ya Rasool Allah (Plot 709 Block J),masjid,31.4105406,74.2120596,Google Maps link (aap ne bheja)
+Jamia masjid B Block,masjid,31.4203399,74.2215588,Google Maps link (aap ne bheja)
+Tube Well (LDA Avenue),tubewell,31.4008718,74.2099305,Google Maps link (aap ne bheja)

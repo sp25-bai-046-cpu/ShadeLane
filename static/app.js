@@ -125,6 +125,25 @@ map.on("load", async () => {
     "fill-extrusion-color": C.tree,
     "fill-extrusion-opacity": 1 } });
 
+  // Pani ke points (masjid, tanki, RO plant, dukaan, tube well): neela qatra
+  const water = await (await fetch("/api/water")).json();
+  map.addSource("water-points", { type: "geojson", data: water });
+  // Neela qatra (icon): icons 3D buildings ke upar dikhte hain, gol circles chhup jaate hain
+  const drop = document.createElement("canvas");
+  drop.width = drop.height = 64;
+  const g = drop.getContext("2d");
+  g.beginPath(); g.moveTo(32, 4);
+  g.bezierCurveTo(32, 4, 10, 30, 10, 40); g.arc(32, 40, 22, Math.PI, 0, true); g.bezierCurveTo(54, 30, 32, 4, 32, 4);
+  g.fillStyle = "#0ea5e9"; g.fill(); g.lineWidth = 5; g.strokeStyle = "#ffffff"; g.stroke();
+  g.beginPath(); g.arc(24, 42, 6, 0, 2 * Math.PI); g.fillStyle = "rgba(255,255,255,.75)"; g.fill();
+  map.addImage("water-drop", g.getImageData(0, 0, 64, 64), { pixelRatio: 2 });
+  map.addLayer({ id: "water-points", type: "symbol", source: "water-points", layout: {
+    "icon-image": "water-drop", "icon-size": ["interpolate", ["linear"], ["zoom"], 13, 0.6, 17, 1.1],
+    "icon-anchor": "bottom", "icon-allow-overlap": true, "icon-ignore-placement": true,
+    "text-field": ["step", ["zoom"], "", 15, ["get", "name"]], "text-font": ["Noto Sans Regular"], "text-size": 11,
+    "text-offset": [0, 0.4], "text-anchor": "top", "text-optional": true },
+    paint: { "text-color": "#e0f2fe", "text-halo-color": C.bg, "text-halo-width": 2 } });
+
   mapIsReady();
   updateTime();
 });
@@ -452,6 +471,13 @@ async function showTrip(data) {
   const extra = Math.round(data.coolest.minutes - data.fastest.minutes), less = data.fastest.sun_percent - r.sun_percent;
   $("trip-note").textContent = `Leaving at ${at}. ` + (data.same ? "The fastest way is already the coolest one."
     : `${extra > 0 ? `${extra} min longer than` : "About as quick as"} the fastest way, with ${less}% less sun.`);
+
+  // Raaste mein pani (50 m ke andar): naam CSV se aate hain, is liye textContent
+  const stops = r.water || [];
+  $("trip-water").innerHTML = icon("drop");
+  $("trip-water").append(stops.length
+    ? `${stops.length} water ${stops.length === 1 ? "stop" : "stops"} on this route: ${stops.map((w) => w.name).join(", ")}`
+    : "No water stop on this route");
 
   // Steps: naam OSM se aate hain, is liye textContent
   const list = $("steps");

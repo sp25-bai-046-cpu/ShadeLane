@@ -65,6 +65,12 @@ def area():
         return json.load(f)
 
 
+@app.get("/api/water")
+def water():
+    """Pani ke points (masjid, tanki, RO plant, dukaan, tube well): data/water_points.csv se."""
+    return engine.water_geojson()
+
+
 @app.get("/api/buildings")
 def buildings():
     """3D map ke liye buildings: manzilein, khirkiyan aur chhat (asal height se)."""
