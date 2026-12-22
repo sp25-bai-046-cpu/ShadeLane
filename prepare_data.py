@@ -20,6 +20,7 @@ import json
 import os
 import xml.etree.ElementTree as ET
 
+import numpy as np
 from scipy import ndimage
 import osmnx as ox
 import rasterio
@@ -50,6 +51,12 @@ HEIGHT_BAND = 2  # band 1 = count, band 2 = building_height, band 3 = presence
 # Hamare ilaqe wala tile (quadkey 1231210013). Satellite tasveer 18 Feb 2020 ki hai.
 TREES_URL = ("https://dataforgood-fb-data.s3.amazonaws.com/forests/v2/global/"
              "dinov3_global_chm_v2_ml3/chm/1231210013.tif")
+# Microsoft ML Buildings (Overture Maps ke zariye): jo buildings Google ki file mein nahi
+OVERTURE_BUILDINGS = "overturemaps-us-west-2/release/2026-12-16.0/theme=buildings/type=building"
+MS_MAX_OVERLAP = 0.3     # hamari kisi building se 30% se zyada takraye to woh pehle se hai
+MS_MIN_PRESENCE = 0.13   # Google 2023 "building presence" ka kam az kam itna average (hamari 90% asal buildings is se upar hain)
+PRESENCE_BAND = 3
+
 MIN_TREE = 3   # 3 m se oonchi cheez ko darakht maante hain
 MIN_CROWN = 5  # 5 m² se chhote tukre chhor dete hain
 
@@ -187,11 +194,59 @@ def make_buildings():
         features.append({"type": "Feature", "geometry": mapping(poly),
                          "properties": {"height": height, "source": source}})
     print("asal height na milne par chhori gayi buildings:", dropped)
+    features += microsoft_buildings(features)
 
     with open(f"{DATA}/buildings.geojson", "w") as f:
         json.dump({"type": "FeatureCollection", "features": features}, f)
     sources = [f["properties"]["source"] for f in features]
     print("buildings:", len(features), {s: sources.count(s) for s in set(sources)})
+
+
+def microsoft_buildings(existing):
+    """Microsoft ki wo buildings jo hamari (Google) list mein nahi. Sirf wo rakhte hain jinhein Google ki
+    2023 satellite tasveer bhi building maanti hai (presence), aur jin ki asal height Google 2.5D se milti hai."""
+    import pyarrow.compute as pc
+    import pyarrow.dataset as ds
+    import pyarrow.fs as pfs
+    import shapely
+
+    west, south, east, north = BBOX
+    hadd = area_shape(meters=False)
+    s3 = pfs.S3FileSystem(anonymous=True, region="us-west-2")
+    where = ((pc.field("bbox", "xmin") >= west) & (pc.field("bbox", "xmax") <= east)
+             & (pc.field("bbox", "ymin") >= south) & (pc.field("bbox", "ymax") <= north))
+    rows = ds.dataset(OVERTURE_BUILDINGS, filesystem=s3, format="parquet").to_table(
+        filter=where, columns=["geometry", "sources"]).to_pylist()
+    ours = [shape(f["geometry"]) for f in existing]
+    tree = shapely.STRtree(ours)
+    new = []
+    for r in rows:
+        if [s["dataset"] for s in r["sources"]] != ["Microsoft ML Buildings"]:
+            continue
+        poly = shapely.from_wkb(r["geometry"])
+        if poly.geom_type != "Polygon" or not poly.intersects(hadd):
+            continue
+        hits = tree.query(poly, predicate="intersects")
+        if sum(ours[i].intersection(poly).area for i in hits) / poly.area <= MS_MAX_OVERLAP:
+            new.append(poly)
+    print(f"Microsoft: {len(new)} buildings hamari list mein nahi thin")
+
+    # Google 2023 tasveer mein wahan building hai? (presence = 0..1)
+    with rasterio.open("/vsicurl/" + HEIGHTS_URL.format(year=2023)) as src:
+        window = from_bounds(*transform_bounds("EPSG:4326", src.crs, *BBOX), transform=src.transform)
+        presence = src.read(PRESENCE_BAND, window=window)
+        labels = features.rasterize([(transform_geom(p, src.crs), i + 1) for i, p in enumerate(new)],
+                                    out_shape=presence.shape, transform=src.window_transform(window),
+                                    dtype="int32")
+    seen = np.nan_to_num(ndimage.mean(presence, labels, range(1, len(new) + 1)))
+    sure = [p for p, s in zip(new, seen) if s >= MS_MIN_PRESENCE]
+    heights = google_heights(sure)
+    out = [{"type": "Feature", "geometry": mapping(p),
+            "properties": {"height": h[0], "source": f"microsoft+google_2.5d_{h[1]}"}}
+           for p, h in zip(sure, heights) if h]
+    print(f"Microsoft: {len(out)} add ki (Google 2023 ne bhi building dekhi + asal height mili), "
+          f"{len(new) - len(out)} chhori (saboot ya height nahi)")
+    return out
 
 
 def make_trees():

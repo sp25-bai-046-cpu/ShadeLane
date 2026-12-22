@@ -8,11 +8,12 @@ Sab kaam meters mein hota hai (UTM zone 43N), aur map ke liye wapis lat/lng mein
 """
 
 import csv
+import heapq
 import json
 import math
 import re
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import lru_cache
 from zoneinfo import ZoneInfo
 
@@ -35,6 +36,9 @@ AREA_BUFFER = 30         # hadd se 30 m bahar tak (hadd wali sarkein bhi aa jaye
 CENTER = (31.4006, 74.2107)                  # COMSATS Lahore (lat, lng)
 TZ = ZoneInfo("Asia/Karachi")
 WALK_SPEED = 1.25        # meter per second (aam paidal raftaar)
+PACE = {"slow": 0.9, "normal": 1.25, "fast": 1.6}   # raftaar (m/s): aaram se / aam / tez
+ROUTE_SLOT = 15          # route par har 15 minute baad dhoop/saaya dobara: paidal ke pahunchne ke waqt ka
+COMFORT = (18, 26)       # UTCI (°C) jis mein chalna aaram deh hai. Neeche = thand (dhoop achhi), upar = garmi (saaya achha)
 SAMPLE_EVERY = 10        # har sarak par har 10 m par aik point check hota hai
 SIDEWALK = 4             # paidal sarak ke kinare chalta hai: beech se 4 m left/right
 TREE_HEIGHT = 6          # haath se draw kiye darakht ki height (m), agar file mein na ho
@@ -314,14 +318,110 @@ def nearest_node(lat, lng):
     return ids[int(np.argmin(((xy - [x, y]) ** 2).sum(axis=1)))]
 
 
-def best_path(a, b, sun, alpha, penalty):
-    """Dijkstra. Cost = chalne ka waqt x (1 + alpha x garmi ka penalty).
-    Pani ke point ke 50 m andar wali sarak par garmi ka penalty WATER_BONUS jitna kam (wahan ruk kar pani pee sakte hain)."""
-    def cost(u, v, edges):
-        return min(d["length"] / WALK_SPEED
-                   * (1 + alpha * penalty * sun[(u, v, k)] * ((1 - WATER_BONUS) if (u, v, k) in NEAR_WATER else 1))
-                   for k, d in edges.items())
-    return nx.shortest_path(G, a, b, weight=cost)
+def discomfort(feels):
+    """Aaram (COMFORT) se kitne °C bahar: garmi ho ya thand, dono takleef hain."""
+    return max(0.0, feels - COMFORT[1]) + max(0.0, COMFORT[0] - feels)
+
+
+def route_slot(when):
+    """Waqt ko qareebi 15 minute par le aana (routing ke saaye cache hote hain)."""
+    minutes = round((when.hour * 60 + when.minute) / ROUTE_SLOT) * ROUTE_SLOT
+    return when.date().isoformat(), min(max(minutes, 0), 24 * 60 - ROUTE_SLOT)
+
+
+_ALL = None     # sun_fast() ke liye: saari buildings/darakht ke kone aur saari sarkon ke kinaron ke points
+
+
+@lru_cache(maxsize=256)
+def sun_fast(date_str, minutes):
+    """shadows() jaisa hi hisaab (har sarak ke zyada saaye wale kinare ka sun %), lekin saare saaye aik saath
+    numpy se: saaya = building ke kone + sooraj ki ulti taraf sarkaye kone, dono ko gherne wali shakal."""
+    global _ALL
+    if _ALL is None:
+        both = BUILDINGS + TREES
+        hulls = shapely.convex_hull(np.array([g for g, _ in both]))
+        xy, which = shapely.get_coordinates(hulls, return_index=True)
+        sides = [side for _, _, _, left, right in EDGES for side in (left, right)]
+        _ALL = ([(u, v, k) for u, v, k, _, _ in EDGES], np.array([h for _, h in both], dtype=float), xy, which,
+                np.repeat(np.arange(len(sides)), [len(x) for x in sides]), shapely.points(np.vstack(sides)), len(sides))
+    keys, heights, xy, which, owner, spots, count = _ALL
+    when = datetime.fromisoformat(date_str).replace(hour=minutes // 60, minute=minutes % 60, tzinfo=TZ)
+    elevation, azimuth = sun_position(when)
+    if elevation <= 2:
+        return {e: 0.0 for e in keys}, elevation
+    length = np.minimum(heights / math.tan(math.radians(elevation)), 200)
+    shift = -length[:, None] * [math.sin(math.radians(azimuth)), math.cos(math.radians(azimuth))]
+    pairs = np.concatenate([which, which])
+    order = np.argsort(pairs, kind="stable")
+    shade = shapely.convex_hull(shapely.multipoints(np.vstack([xy, xy + shift[which]])[order], indices=pairs[order]))
+    lit = np.ones(len(spots))
+    lit[np.unique(shapely.STRtree(shade).query(spots, predicate="within")[0])] = 0
+    share = np.bincount(owner, lit, count) / np.bincount(owner, minlength=count)
+    return dict(zip(keys, np.minimum(share[0::2], share[1::2]).tolist())), elevation
+
+
+@lru_cache(maxsize=256)
+def moment(date_str, minutes):
+    """Kisi waqt par: har sarak ka sun %, dhoop/saaye ka UTCI, aur dono ki takleef (discomfort)."""
+    when = datetime.fromisoformat(date_str).replace(hour=minutes // 60, minute=minutes % 60, tzinfo=TZ)
+    sun, elevation = sun_fast(date_str, minutes)
+    utci_sun, utci_shade, _ = heat(when, elevation)
+    return sun, utci_sun, utci_shade, discomfort(utci_sun), discomfort(utci_shade)
+
+
+def edge_penalty(m, e):
+    """Is sarak par chalne ki extra takleef (har 10°C = 1). Garmi mein dhoop buri, thand mein saaya bura.
+    Garmi mein pani ke point ke 50 m andar wali sarak par takleef WATER_BONUS jitni kam (ruk kar pani pee sakte hain)."""
+    sun, _, _, d_sun, d_shade = m
+    s = sun[e]
+    penalty = (s * d_sun + (1 - s) * d_shade - min(d_sun, d_shade)) / 10
+    if e in NEAR_WATER and d_sun > d_shade:
+        penalty *= 1 - WATER_BONUS
+    return penalty
+
+
+def best_path(a, b, start, speed, alpha):
+    """Dijkstra, lekin waqt ke saath: har sarak par dhoop/saaya us waqt ka jab paidal wahan pahunchega.
+    Cost = chalne ka waqt x (1 + alpha x takleef). alpha = 0 -> sirf sab se chhota raasta."""
+    if alpha == 0:
+        return nx.shortest_path(G, a, b, weight="length")
+    heap, best, prev, done = [(0.0, 0.0, a)], {a: 0.0}, {}, set()
+    while heap:
+        cost, seconds, u = heapq.heappop(heap)
+        if u in done:
+            continue
+        done.add(u)
+        if u == b:
+            break
+        m = moment(*route_slot(start + timedelta(seconds=seconds)))    # paidal yahan kab pahunchega
+        for v, edges in G[u].items():
+            if v in done:
+                continue
+            for k, d in edges.items():
+                walk = d["length"] / speed
+                new = cost + walk * (1 + alpha * edge_penalty(m, (u, v, k)))
+                if new < best.get(v, math.inf):
+                    best[v], prev[v] = new, u
+                    heapq.heappush(heap, (new, seconds + walk, v))
+    if b not in done:
+        raise nx.NetworkXNoPath("in do jagahon ke beech raasta nahi mila")
+    path = [b]
+    while path[-1] != a:
+        path.append(prev[path[-1]])
+    return path[::-1]
+
+
+def timeline(path, start, speed):
+    """Raaste ki har sarak: paidal kab pahunchega, us waqt sun %, aur kaisa mehsoos hoga (UTCI)."""
+    rows, seconds = [], 0.0
+    for e in path_edges(path):
+        when = start + timedelta(seconds=seconds)
+        m = moment(*route_slot(when))
+        s = m[0][e]
+        rows.append({"edge": e, "when": when, "sun": s, "feels": s * m[1] + (1 - s) * m[2],
+                     "near_shade": walk_shade(*slot(when))})   # rang ke liye map wale aadhe ghante ke saaye
+        seconds += G[e[0]][e[1]][e[2]]["length"] / speed
+    return rows
 
 
 COMPASS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"]
@@ -430,14 +530,15 @@ def directions(path, sun):
     return steps, [to_ll(*c) for c in coords]
 
 
-def describe(path, sun, utci_sun, utci_shade, near_shade):
+def describe(path, start, speed):
     """Route ki stats + map ke liye rangeen tukre (dhoop = orange, saaya = teal)."""
     pieces, length, sunny_m, feels_all = [], 0.0, 0.0, []
-    for u, v in zip(path[:-1], path[1:]):
-        k = min(G[u][v], key=lambda kk: G[u][v][kk]["length"])
+    rows = timeline(path, start, speed)
+    sun = {r["edge"]: r["sun"] for r in rows}
+    for r in rows:
+        u, v, k = r["edge"]
         d = G[u][v][k]
-        s = sun[(u, v, k)]
-        feels = s * utci_sun + (1 - s) * utci_shade
+        s, feels, near_shade = r["sun"], r["feels"], r["near_shade"]
         length += d["length"]
         sunny_m += d["length"] * s
         feels_all.append((feels, d["length"]))
@@ -459,11 +560,11 @@ def describe(path, sun, utci_sun, utci_shade, near_shade):
         seen += [i for i in NEAR_WATER.get(e, []) if i not in seen]
     water = [{k: WATER[i][k] for k in ("name", "type", "lat", "lng")} for i in seen]
     return {
-        "minutes": round(length / WALK_SPEED / 60, 1),
+        "minutes": round(length / speed / 60, 1),
         "distance_m": round(length),
         "sun_percent": round(100 * sunny_m / max(length, 1)),
         "feels_avg": round(avg, 1),
-        "feels_max": round(max((f for f, _ in feels_all), default=utci_shade), 1),
+        "feels_max": round(max((f for f, _ in feels_all), default=avg), 1),
         "geojson": {"type": "FeatureCollection", "features": pieces},
         "steps": steps, "line": line, "water": water,
     }
@@ -527,30 +628,31 @@ def hour_by_hour(paths, day):
 _SHAPES = _HEIGHTS = _TREE = _SIDES = None      # hour_by_hour() pehli dafa bharta hai
 
 
-def find_routes(start, end, when, user_type, max_extra_min):
-    _, sun, elevation = shadows(*slot(when))
-    near_shade = walk_shade(*slot(when))
-    utci_sun, utci_shade, w = heat(when, elevation)
-    penalty = max(0.0, utci_sun - utci_shade) / 10   # har 10°C extra garmi = 1 penalty
+def find_routes(start, end, when, user_type, max_extra_min, pace="normal"):
+    speed = PACE.get(pace, WALK_SPEED)
+    _, utci_sun, utci_shade, d_sun, d_shade = moment(*route_slot(when))
+    _, _, w = heat(when, sun_position(when)[0])
+    # Mausam khud dekhte hain: thand mein dhoop wala (garam) raasta, garmi mein saaye wala (thanda)
+    mode = "warm" if d_shade > d_sun else "cool" if d_sun > d_shade else "comfortable"
     a, b = nearest_node(*start), nearest_node(*end)
 
-    fast_path = cool_path = best_path(a, b, sun, 0, penalty)
-    fastest = describe(fast_path, sun, utci_sun, utci_shade, near_shade)
+    fast_path = cool_path = best_path(a, b, when, speed, 0)
+    fastest = describe(fast_path, when, speed)
 
     alpha = ALPHA.get(user_type, 1)
     coolest = None
-    while alpha >= 0.05:
-        cool_path = best_path(a, b, sun, alpha, penalty)
-        coolest = describe(cool_path, sun, utci_sun, utci_shade, near_shade)
+    while alpha >= 0.05:                # "comfortable" mein bhi: raaste mein aage mausam badal sakta hai
+        cool_path = best_path(a, b, when, speed, alpha)
+        coolest = describe(cool_path, when, speed)
         if coolest["minutes"] - fastest["minutes"] <= max_extra_min:
             break                       # shart poori ho gayi
-        alpha /= 2                      # zyada lamba hai -> garmi ki ahmiyat kam karke dobara
+        alpha /= 2                      # zyada lamba hai -> takleef ki ahmiyat kam karke dobara
     else:
         coolest, cool_path = fastest, fast_path
 
     same = coolest["distance_m"] == fastest["distance_m"] and coolest["sun_percent"] == fastest["sun_percent"]
     return {
-        "fastest": fastest, "coolest": coolest, "same": same,
+        "fastest": fastest, "coolest": coolest, "same": same, "mode": mode, "pace": pace, "comfort": list(COMFORT),
         "hours": hour_by_hour([cool_path, fast_path], when),
         "utci_sun": round(utci_sun, 1), "utci_shade": round(utci_shade, 1),
         "weather": {"temp": w["temp"], "humidity": w["humidity"], "wind": w["wind"], "code": w["code"],

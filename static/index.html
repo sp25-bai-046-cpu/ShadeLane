@@ -794,7 +794,16 @@
           </div>
 
           <div class="section">
-            <div class="section-title">Extra walking for shade <b id="extra-val">5 min</b></div>
+            <div class="section-title">Walking pace</div>
+            <div class="seg" id="pace">
+              <button data-v="slow">Slow</button>
+              <button data-v="normal" class="on">Normal</button>
+              <button data-v="fast">Fast</button>
+            </div>
+          </div>
+
+          <div class="section">
+            <div class="section-title">Extra walking for comfort <b id="extra-val">5 min</b></div>
             <div class="card" style="padding:10px 14px 8px">
               <input id="extra" type="range" min="0" max="15" step="1" value="5" />
               <div class="scale"><span>0</span><span>5</span><span>10</span><span>15 min</span></div>
@@ -848,7 +857,7 @@
           <h2 class="results-title">Your walk</h2>
           <button class="ghost" id="close-results" title="Close results" aria-label="Close results"><svg class="i"><use href="#i-panel-r"/></svg></button>
         </div>
-        <div class="trip-wait" id="trip-wait" role="status" hidden><i></i>Finding the coolest way...</div>
+        <div class="trip-wait" id="trip-wait" role="status" hidden><i></i>Finding the best way for this weather...</div>
 
         <!-- Route milne ke baad: temperature + qadam -->
         <section class="trip" id="trip" hidden>
@@ -902,6 +911,6 @@
   </div>
 
   <script src="/static/lib/maplibre-gl.js"></script>
-  <script src="/static/app.js?v=67"></script>
+  <script src="/static/app.js?v=71"></script>
 </body>
 </html>

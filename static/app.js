@@ -2,7 +2,7 @@
 
 const CENTER = [74.2094, 31.4153]; // LDA Avenue + COMSATS ka beech (lng, lat)
 const AREA_BOX = [[74.1866, 31.3977], [74.2321, 31.4328]]; // sirf yahi ilaqa
-const state = { start: null, end: null, userType: "normal", extra: 5, result: null };
+const state = { start: null, end: null, userType: "normal", pace: "normal", extra: 5, result: null };
 const walk = { on: false };      // live GPS ki halat
 const $ = (id) => document.getElementById(id);
 const empty = { type: "FeatureCollection", features: [] };
@@ -255,6 +255,15 @@ document.querySelectorAll("#usertype button").forEach((btn) => {
     if (state.result) findRoute();
   };
 });
+// Raftaar: aaram se chalne wala der se pahunchta hai, tab tak dhoop/saaya badal chuka hota hai
+document.querySelectorAll("#pace button").forEach((btn) => {
+  btn.onclick = () => {
+    document.querySelectorAll("#pace button").forEach((b) => b.classList.remove("on"));
+    btn.classList.add("on");
+    state.pace = btn.dataset.v;
+    if (state.result) findRoute();
+  };
+});
 $("extra").oninput = () => { state.extra = +$("extra").value; $("extra-val").textContent = state.extra + " min"; };
 $("extra").onchange = () => { if (state.result) findRoute(); };
 
@@ -380,7 +389,7 @@ async function findRoute() {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         start: [state.start.lat, state.start.lng], end: [state.end.lat, state.end.lng],
-        time: timeString().iso, user_type: state.userType, max_extra_min: state.extra,
+        time: timeString().iso, user_type: state.userType, max_extra_min: state.extra, pace: state.pace,
       }),
     });
     if (!res.ok) throw new Error(await res.text());
@@ -469,8 +478,15 @@ async function showTrip(data) {
   $("trip-temp").innerHTML = `${Math.round(r.feels_avg)}<small>°C</small>`;
   $("trip-facts").textContent = `${Math.round(r.minutes)} min · ${(r.distance_m / 1000).toFixed(2)} km · ${r.sun_percent}% in the sun`;
   const extra = Math.round(data.coolest.minutes - data.fastest.minutes), less = data.fastest.sun_percent - r.sun_percent;
-  $("trip-note").textContent = `Leaving at ${at}. ` + (data.same ? "The fastest way is already the coolest one."
-    : `${extra > 0 ? `${extra} min longer than` : "About as quick as"} the fastest way, with ${less}% less sun.`);
+  // Mausam khud dekha jata hai: garmi mein saaya (cool), thand mein dhoop (warm), beech mein seedha raasta
+  const quick = extra > 0 ? `${extra} min longer than` : "About as quick as";
+  const why = {
+    cool: { same: "It's hot, and the fastest way is already the coolest one.", diff: `${quick} the fastest way, with ${less}% less sun to keep you cool.` },
+    warm: { same: "It's cold, and the fastest way is already the sunniest one.", diff: `${quick} the fastest way, with ${-less}% more sun to keep you warm.` },
+    comfortable: { same: "The weather is comfortable now, so the fastest way is best.",
+                   diff: `${quick} the fastest way, picked for how the weather changes while you walk.` },
+  }[data.mode] || { same: "", diff: "" };
+  $("trip-note").textContent = `Leaving at ${at}. ` + (data.same || less === 0 ? why.same : why.diff);
 
   // Raaste mein pani (50 m ke andar): naam CSV se aate hain, is liye textContent
   const stops = r.water || [];
@@ -559,10 +575,12 @@ function jumpButton(id, text, minutes) {
 }
 
 // UTCI ke hisaab se 9° se 26° aaram deh hai: is se kitna bahar hai
-const strain = (v) => Math.max(9 - v, v - 26, 0);
+let comfort = [18, 26];   // backend ka COMFORT (UTCI °C): is se neeche thand, upar garmi
+const strain = (v) => Math.max(comfort[0] - v, v - comfort[1], 0);
 
 function showGraphs(data) {
   const rows = data.hours || [], now = +$("time").value;
+  if (data.comfort) comfort = data.comfort;
   $("graphs").hidden = !rows.length;
   if (!rows.length) return;
   const at = rows.find((r) => r.minutes === now) || rows[0];

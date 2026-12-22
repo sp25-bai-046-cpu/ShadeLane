@@ -62,6 +62,12 @@ Phir browser mein kholein: **http://localhost:8000**
   - Pehle 2023 ka map: **5059 buildings**. Jo 2023 mein na mili, un ke liye 2022, 2021 … 2016 ke map dekhe: **218 aur** mil gayi.
   - **133 shapes chhor di**: kisi bhi saal Google ke height map mein (aur OSM mein bhi) inki height nahi thi. Yeh sab 6–43 m² ki choti cheezein hain (kamra, shed, ya ghalat pehchani shape), saaye par asar na hone ke barabar.
   - Height median 5 m, sab se oonchi 23 m.
+- **Microsoft buildings (Google mein jo nahi thin):** `microsoft_buildings()` Overture Maps (Dec 2026 release) se **Microsoft ML Buildings** padhta hai.
+  - Hadd ke andar Microsoft ki 2083 buildings sirf Microsoft mein thin; in mein se 1657 hamari Google buildings se takrati thin (pehle se hain). **426 bilkul nayi.**
+  - Saboot: Google ki **2023** satellite tasveer ka "building presence" (0–1) dekha. Hamari 90% asal buildings 0.13 se upar hain, is liye wohi had rakhi.
+  - **281 add ki:** Google 2023 ne bhi wahan building dekhi, aur **asal height Google 2.5D 2023** se mili (median 2.8 m, sab se oonchi 18.5 m). `source = microsoft+google_2.5d_2023`.
+  - **145 chhor di:** Google ne 2023 mein wahan building nahi dekhi, aur kahin se asal height nahi mili (ya to 2023 ke baad bani hain, ya Microsoft ki ghalti, ya gir chuki hain: farq karne ka koi free asal data nahi).
+  - Kul buildings ab **5624** (Google 5277 + OSM 66 + Microsoft 281).
 - **Trees (asal satellite data):** Meta + WRI ka **Canopy Height Maps v2** (March 2026 mein release, naya DINOv3 AI model; purane v1 se kaafi zyada accurate). Har ~1.2 m pixel par darakht ki height; hamare ilaqe ki satellite tasveer **18 Feb 2020** ki hai. Sirf apna hissa padha, 3 m se oonche pixels ko darakht maana, buildings ki chhaton wale pixels hata diye. Jude hue pixels ka har group = aik darakht ya jhund, us ki **average height**; 5 m² se chhote tukre chhor diye. **3065 darakht/jhund**, height 3–12.4 m (median 3.6 m).
 
 ### Step 2: Saaye (`engine.py` → `sun_position`, `shadow_of`, `shadows`)
@@ -78,13 +84,21 @@ Phir browser mein kholein: **http://localhost:8000**
    - **Dhoop mein:** SolarCal model (`solar_gain`) batata hai sooraj kitna radiant temperature barhata hai, phir UTCI
 3. Har sarak ka feels-like = **sun% × dhoop wala + (1 − sun%) × saaye wala**. Route ka average aur max.
 
-### Step 4: Routing (`engine.py` → `find_routes`)
-- Har sarak ki **cost = chalne ka waqt × (1 + α × penalty × sun%)**
-  - chalne ka waqt = lambai ÷ 1.25 m/s
-  - penalty = (dhoop UTCI − saaye UTCI) ÷ 10 → *har 10°C extra garmi = 1*
+### Step 4: Routing (`engine.py` → `find_routes`, `best_path`)
+- **Mausam khud dekhta hai (season enter nahi karna):** aaram deh range **UTCI 18–26°C** (`COMFORT`).
+  - Takleef = aaram se kitne °C bahar: `discomfort(x) = max(0, x − 26) + max(0, 18 − x)`
+  - Garmi (dhoop zyada takleef de) → **cool mode**: saaye wala raasta (June mein khud)
+  - Thand (saaya zyada takleef de) → **warm mode**: dhoop wala raasta (December mein khud)
+  - Dono aaram deh → seedha raasta
+- Har sarak ki **cost = chalne ka waqt × (1 + α × takleef)**
+  - takleef = (sun% × dhoop ki takleef + saaya% × saaye ki takleef − dono mein se kam) ÷ 10
   - α user type se: **normal = 1, sensitive = 2, high risk = 3**
-- **Fastest:** α = 0 (sirf waqt), **Dijkstra** (NetworkX)
-- **Coolest:** user ka α
+- **Raftaar (pace):** Slow 0.9 m/s, Normal 1.25 m/s, Fast 1.6 m/s. Chalne ka waqt = lambai ÷ raftaar.
+- **Waqt ke saath badalti dhoop:** Dijkstra har mor par yaad rakhta hai ke paidal wahan **kitne minute baad** pahunchega. Har sarak par dhoop/saaya **us waqt** ka liya jata hai (har 15 minute ka alag hisaab, `moment()`). Aaram se chalne wala der se pahunchta hai, to us ke liye saaye alag hote hain aur raasta bhi badal sakta hai (test: December subah 9 baje 40 mein se 8 raaste slow aur fast ke liye alag).
+  - Tez hisaab: `sun_fast()` saare saaye aik saath numpy se banata hai (har 15 min ~0.3 s). `shadows()` wala hi nateeja (4120 sarkon par farq 0.0).
+- **Fastest:** sirf lambai, **Dijkstra** (NetworkX)
+- **Suggested (cool/warm):** user ka α
+- **Test (December 10 AM, 60 random raaste):** 40 mein app ne zyada dhoop wala raasta diya; misaal: +31% dhoop, 1.8°C zyada garam, sirf 1.4 min lamba.
 - **Shart:** agar coolest, fastest se X minute se zyada lamba ho → α ko aadha karke dobara, jab tak shart poori na ho
 - Dono aik jaise hon → "Yahan fast wala raasta hi sab se thanda hai"
 
@@ -147,5 +161,7 @@ Satellite wale darakht pehle se `data/trees.geojson` mein hain. Agar koi naya da
 - Building heights satellite se AI ka andaza hain (Google 2.5D, 2023): asal ke qareeb, lekin naapi hui nahi. Har height Google 2.5D (2016–2023) se hai; 218 buildings ki height 2023 se purani hai.
 - Darakht Feb 2020 ki satellite tasveer se hain (Meta v2 model 2026 ka, lekin tasveer 2020 ki): us ke baad lage ya kate darakht farq ho sakte hain. Kabhi kabhi map chhat ya deewar ko bhi darakht samajh leta hai (buildings wale pixels hata diye hain).
 - Saaya sirf buildings aur darakhton ka; deewaron, shades waghera ka nahi.
+- Aaram ka range 18–26°C hamara faisla hai (UTCI ka sarkari "no thermal stress" 9–26°C hai, lekin Lahore mein 9–18°C thanda mehsoos hota hai). `engine.py` mein `COMFORT` badal kar check kar sakte hain.
+- Mausam hamesha **aaj** ka hota hai (Open-Meteo live). Kisi aur din ka nahi, is liye June wala raasta June mein chalane par hi milega.
 - Sardiyon mein dopahar ke waqt saaye chhote hote hain, is liye aksar fastest hi coolest hota hai. Darakhton ki wajah se dopahar mein bhi farq aata hai, aur shaam (3–5 PM) ko sab se zyada.
 - Open-Meteo na mile to is mahine ka aam (average) mausam use hota hai, aaj ka asal nahi (screen par "live nahi" likha aata hai).

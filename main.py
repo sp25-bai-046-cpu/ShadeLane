@@ -95,12 +95,14 @@ class RouteRequest(BaseModel):
     time: str | None = None     # '2026-06-15T14:30'
     user_type: str = "normal"   # normal / sensitive / high_risk
     max_extra_min: float = 5    # zyada se zyada kitne minute extra chalna manzoor hai
+    pace: str = "normal"        # slow / normal / fast (paidal ki raftaar)
 
 
 @app.post("/api/route")
 def route(req: RouteRequest):
     """Fastest aur coolest, dono routes + un ki stats."""
-    return engine.find_routes(req.start, req.end, parse_time(req.time), req.user_type, req.max_extra_min)
+    return engine.find_routes(req.start, req.end, parse_time(req.time), req.user_type, req.max_extra_min,
+                             req.pace)
 
 
 @app.get("/")
